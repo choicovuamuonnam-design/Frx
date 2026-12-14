@@ -183,26 +183,66 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400 font-medium">Số Round</label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-slate-400 font-medium">Số Round</label>
+                {mode !== 'survival' && (
+                  <span className="text-[10px] font-mono-num text-sky-300">
+                    Chạm {Math.floor(totalRounds / 2) + 1}/{totalRounds}
+                  </span>
+                )}
+              </div>
               {mode === 'survival' ? (
                 <div className="py-1.5 px-2.5 bg-[#0F131F] border border-emerald-500/40 rounded text-xs font-mono-num text-emerald-300 text-center font-bold">
                   Vô tận (Wave)
                 </div>
               ) : (
-                <div className="flex gap-1.5">
-                  {[1, 3, 5].map((r) => (
+                <div className="space-y-1.5">
+                  <div className="flex gap-1">
+                    {[1, 3, 5, 7].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setTotalRounds(r)}
+                        className={`flex-1 py-1 text-[11px] font-mono-num font-bold rounded border ${
+                          totalRounds === r
+                            ? 'bg-sky-500 border-sky-400 text-slate-950'
+                            : 'bg-[#0F131F] border-slate-800 text-slate-300'
+                        }`}
+                      >
+                        BO{r}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] text-slate-400 mr-1">Custom:</span>
                     <button
-                      key={r}
-                      onClick={() => setTotalRounds(r)}
-                      className={`flex-1 py-1.5 text-xs font-mono-num font-bold rounded border ${
-                        totalRounds === r
-                          ? 'bg-sky-500 border-sky-400 text-slate-950'
-                          : 'bg-[#0F131F] border-slate-800 text-slate-300'
-                      }`}
+                      type="button"
+                      onClick={() => setTotalRounds((v) => Math.max(1, v - 1))}
+                      className="w-7 h-7 rounded bg-[#0F131F] border border-slate-700 hover:border-slate-500 text-xs font-bold text-slate-200"
                     >
-                      BO{r}
+                      -
                     </button>
-                  ))}
+                    <input
+                      type="number"
+                      min={1}
+                      max={15}
+                      value={totalRounds}
+                      onChange={(e) => {
+                        const n = Math.floor(Number(e.target.value));
+                        if (Number.isFinite(n)) {
+                          setTotalRounds(Math.max(1, Math.min(15, n)));
+                        }
+                      }}
+                      className="w-12 h-7 text-center bg-[#0B0D14] border border-slate-700 focus:border-sky-400 rounded text-xs font-mono-num font-bold text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTotalRounds((v) => Math.min(15, v + 1))}
+                      className="w-7 h-7 rounded bg-[#0F131F] border border-slate-700 hover:border-slate-500 text-xs font-bold text-slate-200"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

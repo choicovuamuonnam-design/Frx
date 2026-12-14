@@ -8,6 +8,7 @@ import { CreditsScreen, StatisticsScreen } from './components/StatsAndCredits';
 import { MissionsScreen } from './components/MissionsScreen';
 import { BattleArena } from './components/BattleArena';
 import { OnlineLobby } from './components/OnlineLobby';
+import { ComboHighlightModal } from './components/ComboHighlightModal';
 import { CHARACTERS } from './game/characters';
 import { loadSaveData, persistSaveData, STARTER_CHARACTER_IDS } from './game/storage';
 import { soundEngine } from './game/audio';
@@ -26,6 +27,7 @@ import {
   WEEKLY_MISSIONS,
 } from './game/missions';
 import {
+  ComboHighlightClip,
   GameSettings,
   MatchConfig,
   MatchResult,
@@ -106,6 +108,8 @@ export default function App() {
   const [onlineNames, setOnlineNames] = useState<{ hostName: string; guestName: string } | undefined>(
     undefined
   );
+  const [latestHighlights, setLatestHighlights] = useState<ComboHighlightClip[]>([]);
+  const [showHighlightModal, setShowHighlightModal] = useState(false);
 
   // Clean ?room= param from URL bar once read
   useEffect(() => {
@@ -118,29 +122,67 @@ export default function App() {
   // Subscribe to online match start & return-to-lobby events
   useEffect(() => {
     const unsubStart = onlineClient.onEvent<OnlineRoomState>('room:match_start', (room) => {
-      if (!room.guest) return;
-      const role = onlineClient.getState().role;
+      const redTeam = room.teamRed && room.teamRed.length > 0 ? room.teamRed : [room.host];
+      const blueTeam =
+        room.teamBlue && room.teamBlue.length > 0
+          ? room.teamBlue
+          : room.guest
+            ? [room.guest]
+            : [];
+      if (redTeam.length === 0 || blueTeam.length === 0) return;
+
+      const connState = onlineClient.getState();
+      const role = connState.role;
+      const myMemberId = connState.memberId;
+      const seatedOrder = [...redTeam, ...blueTeam];
+      const foundIdx = myMemberId ? seatedOrder.findIndex((p) => p.id === myMemberId) : -1;
+      const localPlayerIndex =
+        foundIdx >= 0 ? foundIdx : role === 'host' ? 0 : redTeam.length;
+
       const mode =
         role === 'host'
           ? 'online_host'
           : role === 'guest'
             ? 'online_guest'
             : 'online_spectator';
+
+      const mergedLevels: Record<string, number> = {};
+      for (const p of seatedOrder) {
+        if (p.accessoryLevels) {
+          Object.assign(mergedLevels, p.accessoryLevels);
+        }
+      }
+
+      const teamFighters = seatedOrder.map((p, idx) => ({
+        memberId: p.id,
+        name: p.name,
+        team: (idx < redTeam.length ? 0 : 1) as 0 | 1,
+        characterId: p.characterId,
+        accessories: p.accessories,
+        accessoryLevels: p.accessoryLevels,
+      }));
+
+      const p1Anchor = redTeam[0];
+      const p2Anchor = blueTeam[0];
+
       soundEngine.unlock();
-      setOnlineNames({ hostName: room.host.name, guestName: room.guest.name });
+      setOnlineNames({
+        hostName: redTeam.length > 1 ? `Đội Đỏ (${redTeam.length})` : p1Anchor.name,
+        guestName: blueTeam.length > 1 ? `Đội Xanh (${blueTeam.length})` : p2Anchor.name,
+      });
       setActiveMatchConfig({
         mode,
         onlineVariant: room.rules.variant,
+        onlineTeamSize: room.rules.teamSize,
+        teamFighters,
+        localPlayerIndex,
         botDifficulty: 'normal',
         mapId: room.rules.mapId,
-        p1CharacterId: room.host.characterId,
-        p2CharacterId: room.guest.characterId,
-        p1Accessories: room.host.accessories,
-        p2Accessories: room.guest.accessories,
-        accessoryLevels: {
-          ...room.host.accessoryLevels,
-          ...room.guest.accessoryLevels,
-        },
+        p1CharacterId: p1Anchor.characterId,
+        p2CharacterId: p2Anchor.characterId,
+        p1Accessories: p1Anchor.accessories,
+        p2Accessories: p2Anchor.accessories,
+        accessoryLevels: mergedLevels,
         roundTime: room.rules.roundTime,
         totalRounds: room.rules.totalRounds,
         weather: room.rules.weather,
@@ -308,6 +350,9 @@ export default function App() {
   };
 
   const handleMatchFinishSave = (result: MatchResult) => {
+    if (result.highlights && result.highlights.length > 0) {
+      setLatestHighlights(result.highlights);
+    }
     setSaveData((prev) => {
       const nextAch = Array.from(
         new Set([...prev.stats.unlockedAchievements, ...result.unlockedAchievements])
@@ -562,6 +607,8 @@ export default function App() {
         coins={saveData.coins}
         claimableMissionsCount={countClaimableMissions(saveData.missions)}
         soundEnabled={saveData.settings.soundEnabled}
+        latestHighlightsCount={latestHighlights.length}
+        onOpenHighlights={() => setShowHighlightModal(true)}
         onToggleSound={handleToggleSound}
         onNavigate={setScreen}
       />
@@ -571,6 +618,13 @@ export default function App() {
   return (
     <ErrorBoundary onResetScreen={() => setScreen('menu')}>
       {renderScreen()}
+      {showHighlightModal && latestHighlights.length > 0 && (
+        <ComboHighlightModal
+          clips={latestHighlights}
+          graphicsQuality={saveData.settings.graphicsQuality}
+          onClose={() => setShowHighlightModal(false)}
+        />
+      )}
     </ErrorBoundary>
   );
 }

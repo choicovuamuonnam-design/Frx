@@ -174,9 +174,18 @@ export function loadSaveData(): SaveData {
             }
           }
         }
+        const rawQuality = parsed.settings?.graphicsQuality;
+        const graphicsQuality =
+          rawQuality === 'potato' ||
+          rawQuality === 'low' ||
+          rawQuality === 'medium' ||
+          rawQuality === 'high'
+            ? rawQuality
+            : DEFAULT_SETTINGS.graphicsQuality;
         return {
           ...DEFAULT_SETTINGS,
           ...(parsed.settings || {}),
+          graphicsQuality,
           musicVolume: Math.min(1, safeNum(parsed.settings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
           sfxVolume: Math.min(1, safeNum(parsed.settings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
           p1Keys: { ...DEFAULT_P1_KEYS, ...(parsed.settings?.p1Keys || {}) },

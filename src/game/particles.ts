@@ -36,7 +36,7 @@ export interface FloatingText {
 export interface Projectile {
   active: boolean;
   id: string;
-  ownerIndex: 0 | 1;
+  ownerIndex: number;
   skillId: string;
   element: ElementType;
   x: number;
@@ -96,7 +96,7 @@ export interface Projectile {
 
 export interface GroundZone {
   id: string;
-  ownerIndex: 0 | 1;
+  ownerIndex: number;
   kind:
     | 'puddle'
     | 'ice_patch'
@@ -135,7 +135,7 @@ export interface BloodStain {
 
 export interface MinionEntity {
   id: string;
-  ownerIndex: 0 | 1;
+  ownerIndex: number;
   kind: 'shadow_clone' | 'brown_minion';
   x: number;
   y: number;
@@ -300,6 +300,7 @@ export class ParticlePool {
     if (emitNet && this.onEvent) {
       this.onEvent({ kind: 'burst', x, y, count, color, speedMin, speedMax, sizeMin, sizeMax, life, shape, gravity });
     }
+    if (quality === 'potato') return;
     const mult = quality === 'low' ? 0.35 : quality === 'medium' ? 0.65 : 1;
     const total = Math.max(1, Math.round(count * mult));
     for (let i = 0; i < total; i++) {
@@ -326,6 +327,7 @@ export class ParticlePool {
     if (emitNet && this.onEvent) {
       this.onEvent({ kind: 'hit', x, y, color, isCrit });
     }
+    if (quality === 'potato') return;
     // Expanding shock ring
     this.spawnParticle(x, y, 0, 0, isCrit ? 62 : 40, color, 0.24, 'ring', 0, 0, 0);
     // Impact sparks
@@ -376,6 +378,7 @@ export class ParticlePool {
     if (emitNet && this.onEvent) {
       this.onEvent({ kind: 'blood', x, y, dirX, intensity, isFatal, groundY });
     }
+    if (quality === 'potato') return;
     const mult = quality === 'low' ? 0.4 : quality === 'medium' ? 0.72 : 1.0;
     const baseCount = isFatal ? 26 : Math.round(12 * intensity);
     const total = Math.max(4, Math.round(baseCount * mult));
@@ -425,6 +428,7 @@ export class ParticlePool {
     if (emitNet && this.onEvent) {
       this.onEvent({ kind: 'explosion', x, y, radius, color });
     }
+    if (quality === 'potato') return;
     this.spawnParticle(x, y, 0, 0, radius * 1.15, color, 0.34, 'ring', 0, 0, 0);
     this.spawnBurst(x, y, 24, color, 160, 560, 5, 13, 0.48, quality, 'circle', 120, false);
     this.spawnBurst(x, y, 14, '#FEF08A', 200, 620, 3, 8, 0.35, quality, 'spark', 80, false);

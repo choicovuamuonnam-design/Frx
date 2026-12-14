@@ -19,6 +19,7 @@ export interface ActiveHitbox {
   forceCrit?: boolean;
   castId?: number;
   hitMinionIds?: string[];
+  hitFighterIndices?: number[];
 }
 
 export interface ActiveBeam {
@@ -42,7 +43,9 @@ export interface FighterSnapshot {
 }
 
 export interface FighterEntity {
-  index: 0 | 1;
+  index: number;
+  team: 0 | 1;
+  playerName?: string;
   def: CharacterDef;
   x: number;
   y: number;
@@ -65,8 +68,13 @@ export interface FighterEntity {
   jumpForce: number;
   weight: number;
   cdrFactor: number; // e.g., 0.9 = 10% CDR
+  dashCdrFactor: number;
   rageGainFactor: number;
   statusResistFactor: number;
+  lifestealPct: number;
+  thornReflectPct: number;
+  critDamageBonus: number;
+  hpRegenPerSec: number;
 
   // Rage
   rage: number; // 0..100
@@ -140,7 +148,7 @@ export interface FighterEntity {
   history: FighterSnapshot[];
   lastHitTakenTime: number;
   seraphinaRegenAccum: number;
-  infinityTimer: number; // Gojo Limitless 10s shield when HP < 10%
+  infinityTimer: number; // Gojo Limitless 2s shield when HP < 10%
   infinityUsedThisRound: boolean;
   gojoContactCooldown: number;
   sukunaDashComboTimer: number;

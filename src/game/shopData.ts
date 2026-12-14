@@ -73,6 +73,51 @@ export const ACCESSORIES: AccessoryDef[] = [
     color: '#A855F7',
     bonuses: { statusResistPct: 0.20 },
   },
+  {
+    id: 'acc_vampiric_fang',
+    name: 'Nanh Huyết Tộc',
+    category: 'relic',
+    price: 310,
+    description: 'Hút máu hồi phục HP theo % sát thương gây ra trên mọi đòn đánh và kỹ năng.',
+    color: '#E11D48',
+    bonuses: { lifestealPct: 0.07 },
+  },
+  {
+    id: 'acc_feather',
+    name: 'Lông Vũ Khinh Công',
+    category: 'boots',
+    price: 210,
+    description: 'Tăng lực bật nhảy trên không và giảm mạnh thời gian hồi chiêu Lướt (Dash).',
+    color: '#34D399',
+    bonuses: { jumpPct: 0.12, dashCdrPct: 0.18 },
+  },
+  {
+    id: 'acc_thorn_cloak',
+    name: 'Áo Choàng Gai',
+    category: 'armor',
+    price: 270,
+    description: 'Phản lại sát thương lên kẻ tấn công khi trúng đòn và tăng nhẹ HP tối đa.',
+    color: '#10B981',
+    bonuses: { thornReflectPct: 0.10, hpPct: 0.04 },
+  },
+  {
+    id: 'acc_crit_crown',
+    name: 'Vương Miện Phá Thiên',
+    category: 'weapon',
+    price: 340,
+    description: 'Gia tăng uy lực chí mạng, giúp các đòn Critical gây sát thương nổ lớn hơn.',
+    color: '#F59E0B',
+    bonuses: { critDamagePct: 0.25 },
+  },
+  {
+    id: 'acc_spirit_core',
+    name: 'Lõi Sinh Khí',
+    category: 'charm',
+    price: 280,
+    description: 'Tự động tái tạo sinh lực liên tục mỗi giây trong suốt trận đấu.',
+    color: '#60A5FA',
+    bonuses: { hpRegenPerSec: 6 },
+  },
 ];
 
 export const ACHIEVEMENTS: AchievementDef[] = [
@@ -204,6 +249,12 @@ export function formatAccessoryBonuses(acc: AccessoryDef, level: number): string
   if (acc.bonuses.hpPct) parts.push(`+${(acc.bonuses.hpPct * scale * 100).toFixed(1)}% HP`);
   if (acc.bonuses.rageGainPct) parts.push(`+${(acc.bonuses.rageGainPct * scale * 100).toFixed(1)}% Tích Nộ`);
   if (acc.bonuses.statusResistPct) parts.push(`-${(acc.bonuses.statusResistPct * scale * 100).toFixed(1)}% Khống chế`);
+  if (acc.bonuses.lifestealPct) parts.push(`+${(acc.bonuses.lifestealPct * scale * 100).toFixed(1)}% Hút máu`);
+  if (acc.bonuses.jumpPct) parts.push(`+${(acc.bonuses.jumpPct * scale * 100).toFixed(1)}% Lực nhảy`);
+  if (acc.bonuses.dashCdrPct) parts.push(`-${(acc.bonuses.dashCdrPct * scale * 100).toFixed(1)}% CD Dash`);
+  if (acc.bonuses.thornReflectPct) parts.push(`Phản ${(acc.bonuses.thornReflectPct * scale * 100).toFixed(1)}% Sát thương`);
+  if (acc.bonuses.critDamagePct) parts.push(`+${(acc.bonuses.critDamagePct * scale * 100).toFixed(1)}% Sát thương Crit`);
+  if (acc.bonuses.hpRegenPerSec) parts.push(`+${(acc.bonuses.hpRegenPerSec * scale).toFixed(1)} HP/giây`);
   return parts.join(' · ');
 }
 

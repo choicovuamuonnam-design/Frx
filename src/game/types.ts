@@ -9,7 +9,8 @@ export type GameMode =
   | 'online_guest'
   | 'online_spectator';
 export type BotDifficulty = 'easy' | 'normal' | 'hard' | 'expert';
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type GraphicsQuality = 'potato' | 'low' | 'medium' | 'high';
+export type OnlineTeamSize = 1 | 2 | 3 | 4;
 
 export type WeatherType =
   | 'sunny'
@@ -117,6 +118,12 @@ export interface AccessoryDef {
     hpPct?: number;
     rageGainPct?: number;
     statusResistPct?: number;
+    lifestealPct?: number;
+    jumpPct?: number;
+    dashCdrPct?: number;
+    thornReflectPct?: number;
+    critDamagePct?: number;
+    hpRegenPerSec?: number;
   };
 }
 
@@ -198,6 +205,15 @@ export interface MapDef {
   theme: 'city' | 'colosseum' | 'forest' | 'factory' | 'space' | 'volcano' | 'snowpeak';
 }
 
+export interface TeamFighterConfig {
+  memberId?: string;
+  name: string;
+  team: 0 | 1;
+  characterId: string;
+  accessories: string[];
+  accessoryLevels?: Record<string, number>;
+}
+
 export interface MatchConfig {
   mode: GameMode;
   botDifficulty: BotDifficulty;
@@ -208,12 +224,15 @@ export interface MatchConfig {
   p2Accessories: string[];
   accessoryLevels?: Record<string, number>;
   roundTime: number; // 60, 90, 120, 180, or 0 for Unlimited
-  totalRounds: number; // 1, 3, or 5
+  totalRounds: number; // 1..15 (customizable)
   weather: WeatherType | 'random';
   dynamicWeather: boolean;
   rageEnabled: boolean;
   weatherEffectsEnabled: boolean;
   onlineVariant?: 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
+  onlineTeamSize?: OnlineTeamSize;
+  teamFighters?: TeamFighterConfig[];
+  localPlayerIndex?: number;
 }
 
 export interface BuffInstance {
@@ -249,6 +268,9 @@ export interface FighterHudSnapshot {
   isInvisible: boolean;
   infinityTimer?: number;
   roundsWon: number;
+  team?: 0 | 1;
+  fighterIndex?: number;
+  playerName?: string;
   counterStatus?: 'advantage' | 'disadvantage' | 'neutral';
   counterReason?: string;
 }
@@ -256,6 +278,9 @@ export interface FighterHudSnapshot {
 export interface HudSnapshot {
   p1: FighterHudSnapshot;
   p2: FighterHudSnapshot;
+  teamRed?: FighterHudSnapshot[];
+  teamBlue?: FighterHudSnapshot[];
+  localFighterIndex?: number;
   mode?: GameMode;
   currentRound: number;
   totalRounds: number;
@@ -311,6 +336,56 @@ export interface MatchResult {
   mapId?: string;
   weather?: WeatherType;
   flawlessWin?: boolean;
+  winnerTeam?: 0 | 1 | 'draw';
+  teamRedNames?: string[];
+  teamBlueNames?: string[];
+  highlights?: ComboHighlightClip[];
+}
+
+export interface ReplayFrame {
+  t: number;
+  globalTime: number;
+  weather: WeatherType;
+  roundIntroTimer: number;
+  roundEndTimer: number;
+  currentRound: number;
+  totalRounds: number;
+  timeRemaining: number;
+  rageCutin: RageCutinState | null;
+  fighters: NetFighterState[];
+  projectiles: NetProjectileState[];
+  zones: NetZoneState[];
+  minions: NetMinionState[];
+  kothZone: {
+    x: number;
+    y: number;
+    radius: number;
+    owner: -1 | 0 | 1;
+    contested: boolean;
+    progress: [number, number];
+  } | null;
+  brokenPlatforms: number[];
+  vineAngles: number[];
+  events: NetCombatEvent[];
+}
+
+export interface ComboHighlightClip {
+  id: string;
+  title: string;
+  attackerIndex: number;
+  attackerCharId: string;
+  attackerName: string;
+  victimName: string;
+  team: 0 | 1;
+  peakHits: number;
+  totalDamage: number;
+  koScored: boolean;
+  hadRage: boolean;
+  score: number;
+  mapId: string;
+  duration: number;
+  peakRelativeTime: number;
+  frames: ReplayFrame[];
 }
 
 export interface AchievementDef {
@@ -336,32 +411,7 @@ export interface PlayerStats {
 
 export type MissionFrequency = 'daily' | 'weekly';
 
-export type MissionMetric =
-  | 'matches_played'
-  | 'matches_won'
-  | 'kills'
-  | 'crits'
-  | 'skills_used'
-  | 'damage_dealt'
-  | 'max_combo'
-  | 'hard_plus_wins'
-  | 'expert_wins'
-  | 'fast_wins'
-  | 'rage_used'
-  | 'blocks_landed'
-  | 'dashes_used'
-  | 'platforms_broken'
-  | 'koth_wins'
-  | 'chaos_wins'
-  | 'sudden_death_wins'
-  | 'survival_runs'
-  | 'survival_waves'
-  | 'flawless_wins'
-  | 'clutch_wins'
-  | 'forest_wins'
-  | 'space_wins'
-  | 'volcano_wins'
-  | 'snowpeak_wins';
+export type MissionMetric = string;
 
 export interface MissionDef {
   id: string;
@@ -400,6 +450,7 @@ export interface RemoteInputPacket {
   seq: number;
   actions: RemoteInputFlags;
   doubleTapDashDir?: -1 | 0 | 1;
+  fighterIndex?: number;
 }
 
 export type NetCombatEvent =
@@ -437,7 +488,9 @@ export type NetCombatEvent =
   | { seq: number; kind: 'shake'; intensity: number; duration: number };
 
 export interface NetFighterState {
-  index: 0 | 1;
+  index: number;
+  team: 0 | 1;
+  playerName?: string;
   id: string;
   x: number;
   y: number;
@@ -517,7 +570,7 @@ export interface NetFighterState {
 
 export interface NetProjectileState {
   id: string;
-  ownerIndex: 0 | 1;
+  ownerIndex: number;
   kind: string;
   x: number;
   y: number;
@@ -530,7 +583,7 @@ export interface NetProjectileState {
 
 export interface NetZoneState {
   id: string;
-  ownerIndex: 0 | 1;
+  ownerIndex: number;
   kind: string;
   x: number;
   y: number;
@@ -552,7 +605,7 @@ export interface RageCutinState {
 
 export interface NetMinionState {
   id: string;
-  ownerIndex: 0 | 1;
+  ownerIndex: number;
   kind: 'shadow_clone' | 'brown_minion';
   x: number;
   y: number;
@@ -581,7 +634,7 @@ export interface NetBattleSnapshot {
   weather: WeatherType;
   isMatchOver: boolean;
   rageCutin?: RageCutinState | null;
-  fighters: [NetFighterState, NetFighterState];
+  fighters: NetFighterState[];
   projectiles: NetProjectileState[];
   zones: NetZoneState[];
   minions: NetMinionState[];
@@ -602,9 +655,12 @@ export interface NetBattleSnapshot {
 export type RoomVisibility = 'public' | 'private';
 export type OnlineRole = 'host' | 'guest' | 'spectator';
 
+export type OnlineTeamSlot = 0 | 1 | 'spectator';
+
 export interface OnlineRoomPlayer {
   id: string;
   role: OnlineRole;
+  team: OnlineTeamSlot;
   name: string;
   characterId: string;
   accessories: string[];
@@ -616,6 +672,7 @@ export interface OnlineRoomPlayer {
 
 export interface OnlineRoomRules {
   variant: 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
+  teamSize: OnlineTeamSize;
   mapId: string;
   roundTime: number;
   totalRounds: number;
@@ -634,6 +691,8 @@ export interface OnlineRoomState {
   countdownSeconds: number;
   host: OnlineRoomPlayer;
   guest: OnlineRoomPlayer | null;
+  teamRed: OnlineRoomPlayer[];
+  teamBlue: OnlineRoomPlayer[];
   members: OnlineRoomPlayer[];
   activeChallengerId: string | null;
   autoRotateWinner: boolean;
@@ -647,6 +706,7 @@ export interface PublicRoomSummary {
   hostName: string;
   memberCount: number;
   maxPlayers: number;
+  teamSize: OnlineTeamSize;
   status: 'waiting' | 'countdown' | 'playing' | 'ended';
   variant: OnlineRoomRules['variant'];
   mapId: string;

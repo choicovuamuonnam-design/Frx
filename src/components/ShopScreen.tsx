@@ -94,7 +94,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               }`}
             >
               <Shield className="w-4 h-4" />
-              Accessories (8)
+              Accessories ({ACCESSORIES.length})
             </button>
           </div>
 

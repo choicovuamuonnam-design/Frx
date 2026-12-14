@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
@@ -20,6 +20,8 @@ interface MainMenuProps {
   coins: number;
   claimableMissionsCount: number;
   soundEnabled: boolean;
+  latestHighlightsCount?: number;
+  onOpenHighlights?: () => void;
   onToggleSound: () => void;
   onNavigate: (screen: ScreenName) => void;
 }
@@ -28,6 +30,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   coins,
   claimableMissionsCount,
   soundEnabled,
+  latestHighlightsCount = 0,
+  onOpenHighlights,
   onToggleSound,
   onNavigate,
 }) => {
@@ -125,6 +129,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <Users className="w-5 h-5 text-sky-400" />
               Characters ({CHARACTERS.length})
             </button>
+
+            {latestHighlightsCount > 0 && onOpenHighlights && (
+              <button
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playSfx('click');
+                  onOpenHighlights();
+                }}
+                className="flex items-center gap-2.5 px-6 py-4 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/60 text-amber-200 font-semibold rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Film className="w-5 h-5 text-amber-400" />
+                Best Combo ({latestHighlightsCount})
+              </button>
+            )}
           </div>
         </div>
 

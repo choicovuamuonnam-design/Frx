@@ -1046,9 +1046,9 @@ export const CHARACTERS: CharacterDef[] = [
       weight: 1.0,
     },
     passiveName: 'Vô Hạ Hạn',
-    passiveDesc: 'Khi HP dưới 10%, tự động bật khiên Vô Hạ Hạn quanh người trong 10 giây (1 lần mỗi round), chặn đứng toàn bộ đòn đánh và đạn!',
+    passiveDesc: 'Khi HP dưới 10%, tự động bật khiên Vô Hạ Hạn quanh người trong 2 giây (1 lần mỗi round), chặn đứng toàn bộ đòn đánh và đạn!',
     rageName: 'Lãnh Địa: Vô Lượng Không Xứ',
-    rageDesc: 'Triển khai Lãnh Địa toàn bản đồ làm choáng đối thủ cho đến khi hết Nộ (khóa cả 3 chiêu thức trong lúc bật Nộ); Gojo +100% Tốc Độ, đâm vào đối thủ và mọi đòn đánh đều 100% Chí Mạng!',
+    rageDesc: 'Triển khai Lãnh Địa toàn bản đồ làm choáng đối thủ cho đến khi hết Nộ (khóa cả 3 chiêu thức trong lúc bật Nộ); Gojo +100% Tốc Độ, đâm vào đối thủ và mọi đòn đánh đều 100% Chí Mạng! (Tích Nộ của Gojo chậm hơn rất nhiều để cân bằng Lãnh Địa).',
     skills: [
       {
         id: 'gojo_blue',

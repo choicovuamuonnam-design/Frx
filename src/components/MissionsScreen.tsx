@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Calendar, CalendarRange, Check, Coins, Gift } from 'lucide-react';
-import { DAILY_MISSIONS, WEEKLY_MISSIONS, syncMissionPeriods } from '../game/missions';
+import {
+  getDailyMissions,
+  getWeeklyMissions,
+  MISSION_TYPE_POOL,
+  syncMissionPeriods,
+} from '../game/missions';
 import { soundEngine } from '../game/audio';
 import { MissionFrequency, MissionState } from '../game/types';
 
@@ -25,7 +30,10 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   const [filter, setFilter] = useState<MissionFilter>('all');
   const synced = syncMissionPeriods(missions);
 
-  const list = tab === 'daily' ? DAILY_MISSIONS : WEEKLY_MISSIONS;
+  const dailyList = getDailyMissions(synced.dailyPeriodKey);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey);
+
+  const list = tab === 'daily' ? dailyList : weeklyList;
   const progressMap = tab === 'daily' ? synced.dailyProgress : synced.weeklyProgress;
   const claimedList = tab === 'daily' ? synced.dailyClaimed : synced.weeklyClaimed;
 
@@ -34,10 +42,10 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   );
   const completedCountInTab = list.filter((m) => claimedList.includes(m.id)).length;
 
-  const dailyClaimableCount = DAILY_MISSIONS.filter(
+  const dailyClaimableCount = dailyList.filter(
     (m) => (synced.dailyProgress[m.id] || 0) >= m.target && !synced.dailyClaimed.includes(m.id)
   ).length;
-  const weeklyClaimableCount = WEEKLY_MISSIONS.filter(
+  const weeklyClaimableCount = weeklyList.filter(
     (m) => (synced.weeklyProgress[m.id] || 0) >= m.target && !synced.weeklyClaimed.includes(m.id)
   ).length;
 
@@ -80,10 +88,10 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
           </button>
           <div>
             <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
-              Missions & Rewards ({DAILY_MISSIONS.length + WEEKLY_MISSIONS.length})
+              Missions & Rewards ({dailyList.length + weeklyList.length})
             </h1>
             <p className="text-xs text-slate-400">
-              25 nhiệm vụ ngày + 25 nhiệm vụ tuần — tính tiến độ khi đấu 1P vs Bot (Normal trở lên)
+              {dailyList.length} nhiệm vụ ngày + {weeklyList.length} nhiệm vụ tuần xoay vòng từ {MISSION_TYPE_POOL.length} loại nhiệm vụ · Thưởng 10–100 Xu (Bot Normal+)
             </p>
           </div>
         </div>
@@ -112,7 +120,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
               }`}
             >
               <Calendar className="w-4 h-4" />
-              Hàng Ngày ({DAILY_MISSIONS.length})
+              Hàng Ngày ({dailyList.length})
               {dailyClaimableCount > 0 && (
                 <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
                   {dailyClaimableCount}
@@ -131,7 +139,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
               }`}
             >
               <CalendarRange className="w-4 h-4" />
-              Hàng Tuần ({WEEKLY_MISSIONS.length})
+              Hàng Tuần ({weeklyList.length})
               {weeklyClaimableCount > 0 && (
                 <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
                   {weeklyClaimableCount}
