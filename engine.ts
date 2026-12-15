@@ -3317,9 +3317,9 @@ export class GameEngine {
       this.pool.spawnFloatingText(f.x, f.y - 108, `NỘ: ${f.def.rageName}!`, '#FACC15', true, 1.3);
     }
 
-    // Universal Rage heal: hồi 50% máu gốc (maxHp) khi kích hoạt Nộ
+    // Universal Rage heal: hồi +400 HP khi kích hoạt Nộ
     const prevHp = Math.max(0, Math.ceil(f.hp));
-    const healTarget = Math.min(f.maxHp, prevHp + Math.round(f.maxHp * 0.5));
+    const healTarget = Math.min(f.maxHp, prevHp + 400);
     const actualHeal = Math.max(0, healTarget - prevHp);
     f.hp = healTarget;
     f.delayedHp = Math.max(f.delayedHp, f.hp);
@@ -3338,7 +3338,7 @@ export class GameEngine {
         'circle',
         -40
       );
-      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP (50%!)`, '#34D399', false, 1.15);
+      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP (NỘ!)`, '#34D399', false, 1.15);
     }
 
     // Center-screen dramatic Rage Cut-In animation (pauses game simulation while running!)
