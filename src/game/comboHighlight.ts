@@ -328,6 +328,9 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     slowTimer: nf.slowTimer,
     burnTimer: nf.burnTimer,
     burnDps: 0,
+    poisonTimer: nf.poisonTimer || 0,
+    poisonDps: 0,
+    sleepTimer: nf.sleepTimer || 0,
     freezeTimer: nf.freezeTimer,
     timeStopTimer: nf.timeStopTimer,
     tankerTimer: nf.tankerTimer,
@@ -369,6 +372,7 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     infinityTimer: nf.infinityTimer || 0,
     infinityUsedThisRound: false,
     gojoContactCooldown: 0,
+    gojoDomainUnlockAnnounced: false,
     sukunaDashComboTimer: 0,
     sukunaCounterTimer: nf.sukunaCounterTimer || 0,
     sukunaBarrageTimer: 0,
@@ -381,6 +385,15 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     vineAngle: nf.vineAngle || 0,
     vineAngularVel: 0,
     vineCooldown: 0,
+    wallClingSide: nf.wallClingSide || 0,
+    wallStamina: nf.wallStamina ?? 1,
+    wallClingDuration: 0,
+    wallCooldown: 0,
+    xiBeoFoodTimer: 0,
+    xiBeoSlamActive: false,
+    xiBeoBlinkTimer: 0,
+    xiBeoBlinkRemaining: 0,
+    xiBeoBlinkCastId: 0,
     roundsWon: nf.roundsWon,
     damageDealt: nf.damageDealt,
     maxCombo: nf.maxCombo,
@@ -459,6 +472,8 @@ export function applyReplayFrameToEntities(
     f.rootTimer = nf.rootTimer;
     f.slowTimer = nf.slowTimer;
     f.burnTimer = nf.burnTimer;
+    f.poisonTimer = nf.poisonTimer || 0;
+    f.sleepTimer = nf.sleepTimer || 0;
     f.freezeTimer = nf.freezeTimer;
     f.timeStopTimer = nf.timeStopTimer;
     f.tankerTimer = nf.tankerTimer;
@@ -471,6 +486,8 @@ export function applyReplayFrameToEntities(
     f.megumiShadowTimer = nf.megumiShadowTimer || 0;
     f.attachedVineId = nf.attachedVineId ?? null;
     f.vineAngle = nf.vineAngle || 0;
+    f.wallClingSide = nf.wallClingSide || 0;
+    f.wallStamina = nf.wallStamina ?? 1;
     f.lmsTimer = nf.lmsTimer;
     f.chiliTimer = nf.chiliTimer;
     f.rollingTimer = nf.rollingTimer;

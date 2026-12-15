@@ -120,6 +120,9 @@ export interface FighterEntity {
   slowTimer: number;
   burnTimer: number;
   burnDps: number;
+  poisonTimer: number;
+  poisonDps: number;
+  sleepTimer: number;
   freezeTimer: number;
   timeStopTimer: number;
 
@@ -151,6 +154,7 @@ export interface FighterEntity {
   infinityTimer: number; // Gojo Limitless 2s shield when HP < 10%
   infinityUsedThisRound: boolean;
   gojoContactCooldown: number;
+  gojoDomainUnlockAnnounced: boolean;
   sukunaDashComboTimer: number;
   sukunaCounterTimer: number;
   sukunaBarrageTimer: number;
@@ -163,6 +167,15 @@ export interface FighterEntity {
   vineAngle: number;
   vineAngularVel: number;
   vineCooldown: number;
+  wallClingSide: -1 | 0 | 1;
+  wallStamina: number;
+  wallClingDuration: number;
+  wallCooldown: number;
+  xiBeoFoodTimer: number;
+  xiBeoSlamActive: boolean;
+  xiBeoBlinkTimer: number;
+  xiBeoBlinkRemaining: number;
+  xiBeoBlinkCastId: number;
 
   // Match Stats
   roundsWon: number;

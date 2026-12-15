@@ -14,6 +14,7 @@ import {
   Radio,
   RefreshCw,
   Send,
+  Shuffle,
   Swords,
   UserCheck,
   Users,
@@ -1292,7 +1293,21 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             <h2 className="font-display text-lg font-bold uppercase text-white">
               Chọn chiến binh của bạn
             </h2>
-            <span className="text-xs text-slate-400">{me?.name || playerName}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const pool = unlockedCharacters.length > 0 ? unlockedCharacters : ['doraemon'];
+                  const pick = pool[Math.floor(Math.random() * pool.length)];
+                  handleSelectChar(pick);
+                }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-semibold"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                Ngẫu nhiên
+              </button>
+              <span className="text-xs text-slate-400">{me?.name || playerName}</span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-[290px] overflow-y-auto pr-1">
@@ -1402,7 +1417,22 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             </div>
 
             <div>
-              <div className="text-slate-400 mb-1.5 font-semibold">Bản đồ</div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-slate-400 font-semibold">Bản đồ</span>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pick = MAPS[Math.floor(Math.random() * MAPS.length)];
+                      updateRule({ mapId: pick.id });
+                    }}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-sky-300 text-[11px] font-semibold"
+                  >
+                    <Shuffle className="w-3 h-3" />
+                    Random Map
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {MAPS.map((m) => (
                   <button

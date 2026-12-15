@@ -1,5 +1,6 @@
 export type GameMode =
   | 'vs_bot'
+  | 'boss'
   | 'local_1v1'
   | 'koth'
   | 'survival'
@@ -263,7 +264,7 @@ export interface FighterHudSnapshot {
   copiedSkillName: string | null; // for Mahoraga
   copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
   copyLockedThisRound?: boolean; // for Mahoraga (1 copied skill per round, locked for rest of round after use)
-  skillsLocked?: [boolean, boolean, boolean]; // e.g. Gojo locks all 3 skills during Rage
+  skillsLocked?: [boolean, boolean, boolean]; // e.g. Gojo locks all 3 skills during first 5s of Rage
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   infinityTimer?: number;
@@ -531,6 +532,8 @@ export interface NetFighterState {
   rootTimer: number;
   slowTimer: number;
   burnTimer: number;
+  poisonTimer?: number;
+  sleepTimer?: number;
   freezeTimer: number;
   timeStopTimer: number;
   tankerTimer: number;
@@ -543,6 +546,8 @@ export interface NetFighterState {
   megumiShadowTimer?: number;
   attachedVineId?: string | null;
   vineAngle?: number;
+  wallClingSide?: -1 | 0 | 1;
+  wallStamina?: number;
   lmsTimer: number;
   chiliTimer: number;
   rollingTimer: number;

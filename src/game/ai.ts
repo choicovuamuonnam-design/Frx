@@ -271,7 +271,8 @@ export class BotController {
       // Skill & Attack decision (only tracks and aims when opponent is visible!)
       if (!oppInvisible && (self.actionLockTimer <= 0 || self.canCancelToSkill)) {
         const canPunch = dist < 112 && Math.abs(dy) < 95 && self.attackCooldown <= 0;
-        const gojoSkillsLocked = self.def.id === 'gojo' && self.isRageActive;
+        const gojoSkillsLocked =
+          self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5;
         const skillReady = [
           !gojoSkillsLocked && self.skillCooldowns[0] <= 0,
           !gojoSkillsLocked && self.skillCooldowns[1] <= 0,
@@ -454,6 +455,46 @@ export class BotController {
               out.skill1 = true; // Thoát Thỏ swarm!
               choseSkill = true;
             }
+          } else if (self.def.id === 'xi_beo') {
+            if (self.isRageActive) {
+              if (skillReady[2] && self.hp < self.maxHp * 0.65 && dist > 160) {
+                out.skill3 = true; // Ngủ hồi 30 HP/s
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 520 && Math.random() < 0.65) {
+                out.skill2 = true; // 5x blink!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 260) {
+                out.skill1 = true; // Võ mồm stun!
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[0] && dist < 300 && Math.random() < 0.58) {
+                out.skill1 = true; // Nhảy đè!
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 240 && Math.random() < 0.6) {
+                out.skill2 = true; // Auto-aim xả rắm!
+                choseSkill = true;
+              } else if (skillReady[2] && dist < 560) {
+                out.skill3 = true; // Ném thức ăn!
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'goat') {
+            const hasGrass = zones.some((z) => z.kind === 'grass_trap');
+            if (
+              skillReady[1] &&
+              self.hp < self.maxHp * 0.85 &&
+              (hasGrass || self.hp < self.maxHp * 0.62)
+            ) {
+              out.skill2 = true; // Gặm cỏ hồi máu!
+              choseSkill = true;
+            } else if (skillReady[2] && dist < 380 && Math.random() < 0.62) {
+              out.skill3 = true; // Sơn dương húc đẩy lùi & stun cực xa!
+              choseSkill = true;
+            } else if (skillReady[0] && dist < 560) {
+              out.skill1 = true; // Đàn dê con!
+              choseSkill = true;
+            }
           } else {
             // General skill selection by range
             const canMahoCopy =
@@ -496,7 +537,11 @@ export class BotController {
       difficulty !== 'easy'
     ) {
       this.wantJump = true;
-      if (!(self.def.id === 'gojo' && self.isRageActive) && self.skillCooldowns[0] <= 0 && Math.random() < 0.6 * diffScale) {
+      if (
+        !(self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5) &&
+        self.skillCooldowns[0] <= 0 &&
+        Math.random() < 0.6 * diffScale
+      ) {
         out.skill1 = true;
       }
     }
@@ -509,6 +554,12 @@ export class BotController {
       } else if (Math.random() < 0.08) {
         this.wantJump = true;
       }
+    }
+
+    // If clinging to an arena wall, climb slightly or wall-jump back toward combat
+    if (self.wallClingSide !== 0) {
+      this.moveDir = (-self.wallClingSide) as -1 | 1;
+      this.wantJump = true;
     }
 
     if (this.moveDir === -1) out.left = true;

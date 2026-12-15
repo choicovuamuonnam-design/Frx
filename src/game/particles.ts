@@ -73,7 +73,11 @@ export interface Projectile {
     | 'sukuna_fireball'
     | 'megumi_rabbit'
     | 'megumi_toad'
-    | 'megumi_nue';
+    | 'megumi_nue'
+    | 'food_proj'
+    | 'fart_cloud'
+    | 'goat_kid'
+    | 'mouth_wave';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -83,6 +87,7 @@ export interface Projectile {
   stunDuration?: number;
   slowDuration?: number;
   burnDuration?: number;
+  poisonDuration?: number;
   freezeDuration?: number;
   pullToOwner?: boolean;
   explodeRadius?: number;
@@ -480,6 +485,7 @@ export class ParticlePool {
         pr.stunDuration = undefined;
         pr.slowDuration = undefined;
         pr.burnDuration = undefined;
+        pr.poisonDuration = undefined;
         pr.freezeDuration = undefined;
         pr.pullToOwner = false;
         pr.explodeRadius = undefined;

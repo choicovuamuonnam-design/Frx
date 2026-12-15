@@ -107,6 +107,8 @@ const ALLOWED_CHARS = new Set([
   'gojo',
   'sukuna',
   'megumi',
+  'xi_beo',
+  'goat',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([

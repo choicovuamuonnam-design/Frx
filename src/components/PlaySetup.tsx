@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Crown, ShieldAlert, Shuffle, Skull } from 'lucide-react';
+import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Crown, ShieldAlert, Shuffle, Skull, Flame } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS } from '../game/maps';
 import { ACCESSORIES } from '../game/shopData';
@@ -44,9 +44,11 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   const [p1Acc, setP1Acc] = useState<string[]>(equippedP1);
   const [p2Acc, setP2Acc] = useState<string[]>(equippedP2);
 
-  const p1Def = getCharacterById(p1Id);
-  const p2Def = getCharacterById(p2Id);
-  const selectedMap = MAPS.find((m) => m.id === mapId) || MAPS[0];
+  const p1IsRandom = p1Id === 'random';
+  const p2IsRandom = p2Id === 'random' || mode === 'boss';
+  const p1Def = p1IsRandom ? null : getCharacterById(p1Id);
+  const p2Def = p2IsRandom ? null : getCharacterById(p2Id);
+  const selectedMap = mapId === 'random' ? null : (MAPS.find((m) => m.id === mapId) || MAPS[0]);
 
   const toggleAcc = (player: 0 | 1, accId: string) => {
     const setter = player === 0 ? setP1Acc : setP2Acc;
@@ -60,12 +62,36 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   const handleLaunch = () => {
     soundEngine.unlock();
     soundEngine.playSfx('rage');
+
+    const pickRandomFrom = (pool: string[], fallback: string): string => {
+      if (pool.length === 0) return fallback;
+      return pool[Math.floor(Math.random() * pool.length)];
+    };
+
+    const resolvedMapId =
+      mapId === 'random'
+        ? MAPS[Math.floor(Math.random() * MAPS.length)].id
+        : mapId;
+
+    const resolvedP1Id =
+      p1Id === 'random'
+        ? pickRandomFrom(unlockedCharacters, 'doraemon')
+        : p1Id;
+
+    // Bot random character picks from ALL characters (no unlock needed), while P2 local picks from unlocked
+    const resolvedP2Id =
+      mode === 'boss' || (p2Id === 'random' && mode !== 'local_1v1')
+        ? pickRandomFrom(CHARACTERS.map((c) => c.id), 'mahoraga')
+        : p2Id === 'random'
+          ? pickRandomFrom(unlockedCharacters, 'doraemon')
+          : p2Id;
+
     onStartBattle({
       mode,
       botDifficulty,
-      mapId,
-      p1CharacterId: p1Id,
-      p2CharacterId: p2Id,
+      mapId: resolvedMapId,
+      p1CharacterId: resolvedP1Id,
+      p2CharacterId: resolvedP2Id,
       p1Accessories: p1Acc,
       p2Accessories: p2Acc,
       accessoryLevels,
@@ -122,6 +148,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             {(
               [
                 { id: 'vs_bot', label: '1P vs Bot', icon: Bot, activeClass: 'bg-red-600 border-red-500 text-white' },
+                { id: 'boss', label: 'Đấu Boss', icon: Flame, activeClass: 'bg-orange-600 border-orange-400 text-white' },
                 { id: 'local_1v1', label: '1v1 Đối Kháng', icon: Users, activeClass: 'bg-blue-600 border-blue-500 text-white' },
                 { id: 'koth', label: 'King of the Hill', icon: Crown, activeClass: 'bg-amber-500 border-amber-400 text-slate-950' },
                 { id: 'survival', label: 'Survival', icon: ShieldAlert, activeClass: 'bg-emerald-600 border-emerald-500 text-white' },
@@ -137,6 +164,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   onClick={() => {
                     soundEngine.playSfx('click');
                     setMode(item.id);
+                    if (item.id === 'boss') {
+                      setP2Id('random');
+                    }
                   }}
                   className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg text-xs font-semibold border transition-colors ${
                     active
@@ -153,6 +183,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 
           <div className="text-[11px] text-slate-400 bg-[#0F131F] border border-slate-800 rounded-lg px-3 py-2 leading-snug">
             {mode === 'vs_bot' && 'Đấu đối kháng tiêu chuẩn với Bot AI theo thể thức BO.'}
+            {mode === 'boss' && 'Đấu với Boss ngẫu nhiên (toàn bộ nhân vật): Boss có x2 Máu, x2 Sát Thương, -50% Tốc Độ & -50% Tích Nộ!'}
             {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình.'}
             {mode === 'koth' && 'Chiếm giữ vùng Vương Miện phát sáng đạt 100% hoặc hạ gục đối thủ để thắng Round.'}
             {mode === 'survival' && 'Đối đầu liên tiếp vô tận các Wave kẻ địch mạnh dần với hồi +32% HP mỗi Wave.'}
@@ -320,7 +351,24 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+            <button
+              onClick={() => {
+                soundEngine.playSfx('click');
+                setMapId('random');
+              }}
+              className={`p-3 rounded-lg border text-left transition-all flex flex-col justify-between gap-2 ${
+                mapId === 'random'
+                  ? 'border-amber-400 bg-[#1D2436]'
+                  : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
+              }`}
+            >
+              <div className="h-10 w-full rounded border border-dashed border-amber-400/50 bg-gradient-to-br from-amber-500/20 via-purple-600/20 to-sky-500/20 flex items-center justify-center">
+                <Shuffle className="w-5 h-5 text-amber-300" />
+              </div>
+              <div className="font-semibold text-xs text-amber-300 leading-tight">Ngẫu nhiên</div>
+            </button>
+
             {MAPS.map((m) => {
               const active = m.id === mapId;
               return (
@@ -350,11 +398,21 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 
           <div className="bg-[#0F131F] border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-slate-300">
-              <strong className="text-white">{selectedMap.name}:</strong> {selectedMap.subtitle}
+              {selectedMap ? (
+                <>
+                  <strong className="text-white">{selectedMap.name}:</strong> {selectedMap.subtitle}
+                </>
+              ) : (
+                <>
+                  <strong className="text-amber-300">Ngẫu nhiên Map:</strong> Hệ thống sẽ chọn ngẫu nhiên 1 trong {MAPS.length} bản đồ khi bắt đầu trận!
+                </>
+              )}
             </span>
             <span className="text-sky-400">
               {weather === 'random'
-                ? `Thời tiết phù hợp: ${selectedMap.allowedWeathers.map((w) => WEATHER_CATALOG[w].name).join(', ')}`
+                ? selectedMap
+                  ? `Thời tiết phù hợp: ${selectedMap.allowedWeathers.map((w) => WEATHER_CATALOG[w].name).join(', ')}`
+                  : 'Thời tiết phù hợp tự động theo Map được chọn'
                 : WEATHER_CATALOG[weather].effectSummary}
             </span>
           </div>
@@ -379,14 +437,22 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <div className="bg-[#0B0D14] rounded-lg p-1 border border-slate-800">
-              <CanvasCharacterPreview charId={p1Def.id} width={86} height={86} />
+            <div className="bg-[#0B0D14] rounded-lg p-1 border border-slate-800 w-[94px] h-[94px] flex items-center justify-center shrink-0">
+              {p1Def ? (
+                <CanvasCharacterPreview charId={p1Def.id} width={86} height={86} />
+              ) : (
+                <Shuffle className="w-10 h-10 text-amber-400" />
+              )}
             </div>
             <div>
               <h3 className="font-display text-2xl font-bold uppercase text-white">
-                {p1Def.name}
+                {p1Def ? p1Def.name : 'Ngẫu Nhiên'}
               </h3>
-              <p className="text-xs text-slate-400">{p1Def.archetype}</p>
+              <p className="text-xs text-slate-400">
+                {p1Def
+                  ? p1Def.archetype
+                  : `Chọn ngẫu nhiên từ ${unlockedCharacters.length} nhân vật đã mở khóa`}
+              </p>
             </div>
           </div>
           {unlockedAccessories.length > 0 && (
@@ -450,12 +516,41 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           </div>
 
           <div className="grid grid-cols-4 sm:grid-cols-8 lg:grid-cols-4 gap-2 max-h-[250px] overflow-y-auto pr-1">
+            <button
+              onClick={() => {
+                soundEngine.playSfx('click');
+                if (selectingFor === 0) setP1Id('random');
+                else setP2Id('random');
+              }}
+              className={`relative p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all min-h-[82px] ${
+                p1IsRandom && p2IsRandom
+                  ? 'border-amber-400 bg-[#1D2436]'
+                  : (selectingFor === 0 && p1IsRandom) || (selectingFor === 1 && p2IsRandom)
+                    ? 'border-amber-400 bg-amber-950/30'
+                    : p1IsRandom
+                      ? 'border-red-500 bg-red-950/30'
+                      : p2IsRandom
+                        ? 'border-blue-500 bg-blue-950/30'
+                        : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
+              }`}
+            >
+              <div className="w-[52px] h-[52px] rounded-md bg-gradient-to-br from-amber-500/20 to-purple-500/20 border border-amber-400/40 flex items-center justify-center">
+                <Shuffle className="w-6 h-6 text-amber-300" />
+              </div>
+              <span className="text-[11px] font-semibold text-amber-300 truncate w-full text-center">
+                {selectingFor === 1 && mode !== 'local_1v1' ? 'Ngẫu nhiên (Full)' : 'Ngẫu nhiên'}
+              </span>
+            </button>
+
             {CHARACTERS.map((char) => {
               const owned = unlockedCharacters.includes(char.id);
-              const isP1 = p1Id === char.id;
-              const isP2 = p2Id === char.id;
-              // Bot can pick any character in AI modes so you can fight against shop bosses too, or player can pick owned chars!
-              const selectable = owned || (selectingFor === 1 && mode !== 'local_1v1');
+              const isP1 = !p1IsRandom && p1Id === char.id;
+              const isP2 = !p2IsRandom && p2Id === char.id;
+              // Bot can pick any character in AI modes (and Boss forces random full roster)
+              const selectable =
+                selectingFor === 1 && mode === 'boss'
+                  ? false
+                  : owned || (selectingFor === 1 && mode !== 'local_1v1');
 
               return (
                 <button
@@ -499,22 +594,38 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-400">
-              {mode !== 'local_1v1' ? `Bot (${botDifficulty})` : 'Player 2'}
+            <span className={`text-xs font-bold uppercase tracking-wider ${mode === 'boss' ? 'text-orange-400' : 'text-blue-400'}`}>
+              {mode === 'boss'
+                ? `BOSS (${botDifficulty})`
+                : mode !== 'local_1v1'
+                  ? `Bot (${botDifficulty})`
+                  : 'Player 2'}
             </span>
             <span className="text-[11px] text-slate-400">
-              {selectingFor === 1 ? 'Đang chọn...' : 'Nhấn để đổi'}
+              {mode === 'boss' ? 'Random toàn bộ' : selectingFor === 1 ? 'Đang chọn...' : 'Nhấn để đổi'}
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <div className="bg-[#0B0D14] rounded-lg p-1 border border-slate-800">
-              <CanvasCharacterPreview charId={p2Def.id} width={86} height={86} />
+            <div className="bg-[#0B0D14] rounded-lg p-1 border border-slate-800 w-[94px] h-[94px] flex items-center justify-center shrink-0">
+              {p2Def ? (
+                <CanvasCharacterPreview charId={p2Def.id} width={86} height={86} />
+              ) : mode === 'boss' ? (
+                <Flame className="w-10 h-10 text-orange-400" />
+              ) : (
+                <Shuffle className="w-10 h-10 text-sky-400" />
+              )}
             </div>
             <div>
               <h3 className="font-display text-2xl font-bold uppercase text-white">
-                {p2Def.name}
+                {p2Def ? p2Def.name : mode === 'boss' ? 'Boss Ngẫu Nhiên' : 'Ngẫu Nhiên'}
               </h3>
-              <p className="text-xs text-slate-400">{p2Def.archetype}</p>
+              <p className="text-xs text-slate-400">
+                {p2Def
+                  ? p2Def.archetype
+                  : mode !== 'local_1v1'
+                    ? `Random toàn bộ ${CHARACTERS.length} nhân vật (không cần mở khóa)`
+                    : `Random từ ${unlockedCharacters.length} nhân vật đã mở khóa`}
+              </p>
             </div>
           </div>
           {unlockedAccessories.length > 0 && (

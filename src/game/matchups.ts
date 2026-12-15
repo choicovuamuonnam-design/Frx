@@ -19,23 +19,23 @@ export interface CharacterMatchupSummary {
 }
 
 /**
- * Balanced 3-regular Counter Graph across all 20 fighters:
+ * Balanced 3-regular Counter Graph across all 22 fighters:
  * Every fighter counters exactly 3 targets and is countered by exactly 3 fighters.
  */
 export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   doraemon: [
     { targetId: 'boomer', reason: 'Áo Choàng A Lê Hấp phản bom và mưa tên lửa cực hiệu quả.' },
     { targetId: 'pyra', reason: 'Dịch chuyển ra sau né cột lửa và phản cầu lửa tầm xa.' },
-    { targetId: 'titan', reason: 'Cơ động vòng sau lưng phá thế cồng kềnh của giáp nặng.' },
+    { targetId: 'goat', reason: 'Cánh Cửa Thần Kỳ & Đại Bác Hơi ngắt nhịp lao húc của Sơn Dương.' },
   ],
   baoc: [
     { targetId: 'volt', reason: 'Thể hình siêu nặng chống sốc tốc độ và ép góc Tia Chớp.' },
-    { targetId: 'ninja', reason: 'Lăn Lông Lốc & Lấy Thịt Đè Người quét sạch phân thân.' },
+    { targetId: 'xi_beo', reason: 'Giáp Tanker chống đẩy lùi, lăn qua đòn đè và kháng khống chế.' },
     { targetId: 'chef_bun_bo', reason: 'Giáp Tanker chống đẩy lùi, càn thẳng qua chảo và đồ ăn.' },
   ],
   ninja: [
     { targetId: 'seraphina', reason: 'Ám sát dồn sát thương kết liễu trước khi kịp hồi máu.' },
-    { targetId: 'bo_chien_binh', reason: 'Shadow Dash áp sát cắt đứt quá trình tích tụ Beam Sữa 5s.' },
+    { targetId: 'xi_beo', reason: 'Ám sát tốc độ cao chém xuyên qua lúc Xị Béo đang ăn vặt hoặc ngủ.' },
     { targetId: 'chronos', reason: 'Phân thân gây nhiễu loạn nhịp và bắt chết sau khi Tua Ngược.' },
   ],
   bo_chien_binh: [
@@ -51,7 +51,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   mahoraga: [
     { targetId: 'glacius', reason: 'Thích nghi nhanh các đòn Băng liên hoàn và phản công bằng Sinh Tồn.' },
     { targetId: 'gojo', reason: 'Bánh xe thích nghi xuyên qua Vô Hạ Hạn và hóa giải chiêu thức không gian.' },
-    { targetId: 'volt', reason: 'Chống chịu chuỗi đánh đa hit của Sấm Sét để bật Last Man Standing.' },
+    { targetId: 'goat', reason: 'Thích nghi nhanh đòn lao húc và đàn dê con đa hit của Sơn Dương.' },
   ],
   pyra: [
     { targetId: 'glacius', reason: 'Thuộc tính Lửa áp đảo hoàn toàn Băng Giá và làm tan vùng hàn khí.' },
@@ -99,7 +99,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'megumi', reason: 'Phản Đòn Kiếm Đạo chặt đứt đòn kéo Hàm Mô và dứt điểm khi Megumi vừa trồi lên.' },
   ],
   chef_bun_bo: [
-    { targetId: 'seraphina', reason: 'Nồi Nước Lèo Sôi hất văng Thánh Nữ ra khỏi Vòng Tròn Sinh Mệnh.' },
+    { targetId: 'xi_beo', reason: 'Ớt hiểm tăng sát thương khắc chế hoàn toàn lối đánh hồi máu dai dẳng của Xị Béo.' },
     { targetId: 'kensei', reason: 'Chảo Boomerang đánh trúng từ phía sau phá thế Phản Đòn Kiếm Đạo.' },
     { targetId: 'graviton', reason: 'Mưa Xúc Xích dội từ đỉnh màn hình áp đảo không gian của Graviton.' },
   ],
@@ -121,7 +121,17 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   megumi: [
     { targetId: 'mit_to_bit', reason: 'Đàn Thoát Thỏ & Chim Điện Nue quét sạch đội quân Minions và lẩn bóng áp sát.' },
     { targetId: 'baoc', reason: 'Độn Bóng Địa Hạ né Lăn Lông Lốc và dùng Hàm Mô kéo BảoC vào thế bất lợi.' },
-    { targetId: 'graviton', reason: 'Chim Điện Nue đuổi tận không trung và Độn Bóng thoát khỏi trường trọng lực.' },
+    { targetId: 'goat', reason: 'Đàn Thoát Thỏ và Chim Điện Nue truy đuổi sát sao tốc độ di chuyển của Sơn Dương.' },
+  ],
+  xi_beo: [
+    { targetId: 'ninja', reason: 'Nhảy Đè & Xả Rắm tự động ngắm sau lưng lột sạch phân thân lẫn tàng hình.' },
+    { targetId: 'volt', reason: 'Thể lực dồi dào chịu sốc điện tốt, Võ Mồm & Ngộ Độc cắt đứt tốc độ Tia Chớp.' },
+    { targetId: 'seraphina', reason: '5 lần dịch chuyển & Xả Rắm đẩy văng Thánh Nữ ra khỏi Thánh Địa hồi máu.' },
+  ],
+  goat: [
+    { targetId: 'bo_chien_binh', reason: 'Chuyên ăn sạch Bãi Cỏ của Bò Chiến Binh để hồi máu ngược lại cực mạnh.' },
+    { targetId: 'titan', reason: 'Cơ động áp đảo né Búa Tạ và húc đẩy lùi Titan cồng kềnh ra rìa đấu trường.' },
+    { targetId: 'graviton', reason: 'Sơn Dương Húc bật văng khỏi trường trọng lực và hồi máu bền bỉ.' },
   ],
 };
 

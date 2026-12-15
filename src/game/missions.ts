@@ -33,6 +33,8 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'gojo', name: 'Gojo', title: 'Chú Thuật Sư Vô Hạ Hạn' },
   { id: 'sukuna', name: 'Sukuna', title: 'Nguyền Vương Tái Lâm' },
   { id: 'megumi', name: 'Megumi', title: 'Thập Chủng Ảnh Pháp' },
+  { id: 'xi_beo', name: 'Xị Béo', title: 'Đại Ca Ăn Vặt' },
+  { id: 'goat', name: 'Goat', title: 'Chiến Dê Đỉnh Núi' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [

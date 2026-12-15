@@ -568,6 +568,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <span className="text-blue-400">{Math.round(hud.kothProgress[1])}%</span>
                 </div>
               )}
+              {hud.mode === 'boss' && (
+                <div className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/70 text-[9px] sm:text-[10px] font-bold text-orange-200 whitespace-nowrap">
+                  BOSS · x2 HP/DMG
+                </div>
+              )}
               {hud.chaosModifierName && (
                 <div className="px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-400/70 text-[9px] sm:text-[10px] font-bold text-purple-200 whitespace-nowrap">
                   {hud.chaosModifierName}
@@ -647,8 +652,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       ));
                     })()}
                   </div>
+                  {hud.mode === 'boss' && (
+                    <span className="px-1.5 py-0.5 rounded bg-orange-600/30 border border-orange-400/70 text-orange-300 text-[9px] sm:text-[10px] font-extrabold uppercase shrink-0">
+                      BOSS
+                    </span>
+                  )}
                   <span
-                    className={`text-blue-400 uppercase font-display tracking-wide truncate ${
+                    className={`${hud.mode === 'boss' ? 'text-orange-300' : 'text-blue-400'} uppercase font-display tracking-wide truncate ${
                       compactHud ? 'text-xs sm:text-sm md:text-base' : 'text-base md:text-xl'
                     }`}
                   >

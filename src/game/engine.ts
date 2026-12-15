@@ -272,6 +272,15 @@ export class GameEngine {
         this.createFighter(1, p2Def, config.p2Accessories, this.map.worldWidth * 0.64, 1),
       ];
       this.fighters[1].facing = -1;
+      if (config.mode === 'boss') {
+        const boss = this.fighters[1];
+        boss.maxHp = Math.round(boss.maxHp * 2);
+        boss.hp = boss.maxHp;
+        boss.delayedHp = boss.maxHp;
+        boss.baseDamage *= 2;
+        boss.baseSpeed *= 0.5;
+        boss.rageGainFactor *= 0.5;
+      }
     }
 
     if (!this.isDemo && !this.isOnlineGuest) {
@@ -609,6 +618,9 @@ export class GameEngine {
       slowTimer: 0,
       burnTimer: 0,
       burnDps: 0,
+      poisonTimer: 0,
+      poisonDps: 0,
+      sleepTimer: 0,
       freezeTimer: 0,
       timeStopTimer: 0,
       tankerTimer: 0,
@@ -638,6 +650,7 @@ export class GameEngine {
       infinityTimer: 0,
       infinityUsedThisRound: false,
       gojoContactCooldown: 0,
+      gojoDomainUnlockAnnounced: false,
       sukunaDashComboTimer: 0,
       sukunaCounterTimer: 0,
       sukunaBarrageTimer: 0,
@@ -650,6 +663,15 @@ export class GameEngine {
       vineAngle: 0,
       vineAngularVel: 0,
       vineCooldown: 0,
+      wallClingSide: 0,
+      wallStamina: 1,
+      wallClingDuration: 0,
+      wallCooldown: 0,
+      xiBeoFoodTimer: 8.5,
+      xiBeoSlamActive: false,
+      xiBeoBlinkTimer: 0,
+      xiBeoBlinkRemaining: 0,
+      xiBeoBlinkCastId: 0,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -833,6 +855,27 @@ export class GameEngine {
       p1.hp = Math.round(p1.maxHp * 0.72);
       p1.history = [{ t: 0, x: p1.x - 120, y: p1.y, hp: p1.maxHp }];
     }
+    if (this.previewCharId === 'goat' && this.previewSlot === 1) {
+      p1.hp = Math.round(p1.maxHp * 0.62);
+      p1.delayedHp = p1.hp;
+      this.zones.push({
+        id: this.nextUid('preview_grass'),
+        ownerIndex: p2.index,
+        kind: 'grass_trap',
+        x: p1.x + 88,
+        y: this.map.groundY,
+        radius: 90,
+        life: 6,
+        maxLife: 6,
+        tickTimer: 0,
+        damagePerTick: 0,
+        color: '#22C55E',
+      });
+    }
+    if (this.previewCharId === 'xi_beo' && this.previewSlot === 2 && this.previewRage) {
+      p1.hp = Math.round(p1.maxHp * 0.65);
+      p1.delayedHp = p1.hp;
+    }
     this.dispatchCharacterSkill(p1, p2, this.previewCharId, this.previewSlot, 1.0, ++this.skillCastSeq);
   }
 
@@ -915,6 +958,21 @@ export class GameEngine {
       case 'mit_to_bit': {
         this.dispatchCharacterSkill(p1, p2, 'mit_to_bit', 1, 1.0, ++this.skillCastSeq);
         p2.x = p1.x - 160;
+        break;
+      }
+      case 'xi_beo': {
+        p1.hp = Math.round(p1.maxHp * 0.72);
+        p1.delayedHp = p1.hp;
+        p1.xiBeoFoodTimer = 0.25;
+        this.pool.spawnFloatingText(p1.x, p1.y - 102, 'ĂN VẶT +10% HP!', '#F59E0B', true, 1.05);
+        break;
+      }
+      case 'goat': {
+        p1.hp = Math.round(p1.maxHp * 0.65);
+        p1.delayedHp = p1.hp;
+        p2.x = p1.x + 85;
+        this.pool.spawnFloatingText(p1.x, p1.y - 102, 'HP <= 70%: +10% DMG & SPD!', '#22C55E', true, 1.05);
+        this.dispatchCharacterSkill(p1, p2, 'goat', 2, 1.0, ++this.skillCastSeq);
         break;
       }
       default: {
@@ -1189,6 +1247,8 @@ export class GameEngine {
         rootTimer: f.rootTimer,
         slowTimer: f.slowTimer,
         burnTimer: f.burnTimer,
+        poisonTimer: f.poisonTimer,
+        sleepTimer: f.sleepTimer,
         freezeTimer: f.freezeTimer,
         timeStopTimer: f.timeStopTimer,
         tankerTimer: f.tankerTimer,
@@ -1201,6 +1261,8 @@ export class GameEngine {
         megumiShadowTimer: f.megumiShadowTimer,
         attachedVineId: f.attachedVineId,
         vineAngle: f.vineAngle,
+        wallClingSide: f.wallClingSide,
+        wallStamina: f.wallStamina,
         lmsTimer: f.lmsTimer,
         chiliTimer: f.chiliTimer,
         rollingTimer: f.rollingTimer,
@@ -1425,6 +1487,8 @@ export class GameEngine {
       f.rootTimer = nf.rootTimer;
       f.slowTimer = nf.slowTimer;
       f.burnTimer = nf.burnTimer;
+      f.poisonTimer = nf.poisonTimer || 0;
+      f.sleepTimer = nf.sleepTimer || 0;
       f.freezeTimer = nf.freezeTimer;
       f.timeStopTimer = nf.timeStopTimer;
       f.tankerTimer = nf.tankerTimer;
@@ -1437,6 +1501,8 @@ export class GameEngine {
       f.megumiShadowTimer = nf.megumiShadowTimer || 0;
       f.attachedVineId = nf.attachedVineId ?? null;
       f.vineAngle = nf.vineAngle || 0;
+      f.wallClingSide = nf.wallClingSide ?? 0;
+      f.wallStamina = nf.wallStamina ?? 1;
       f.lmsTimer = nf.lmsTimer;
       f.chiliTimer = nf.chiliTimer;
       f.rollingTimer = nf.rollingTimer;
@@ -2290,6 +2356,7 @@ export class GameEngine {
     f.sukunaCounterTimer = Math.max(0, f.sukunaCounterTimer - dt);
     f.megumiShadowCooldown = Math.max(0, f.megumiShadowCooldown - dt);
     f.vineCooldown = Math.max(0, f.vineCooldown - dt);
+    f.wallCooldown = Math.max(0, f.wallCooldown - dt);
     f.lmsTimer = Math.max(0, f.lmsTimer - dt);
     f.chiliTimer = Math.max(0, f.chiliTimer - dt);
     f.stunTimer = f.def.id === 'steve' ? 0 : Math.max(0, f.stunTimer - dt);
@@ -2346,6 +2413,47 @@ export class GameEngine {
       }
     }
 
+    // Poison DoT
+    if (f.poisonTimer > 0 && f.hp > 0) {
+      f.poisonTimer = Math.max(0, f.poisonTimer - dt);
+      f.hp = Math.max(1, f.hp - f.poisonDps * dt);
+      if (Math.random() < 0.28 && this.settings.combatEffects) {
+        this.pool.spawnParticle(f.x + (Math.random() - 0.5) * 26, f.y - 44, (Math.random() - 0.5) * 24, -45, 4.5, '#84CC16', 0.4, 'circle', 0);
+      }
+    }
+
+    // Sleep Regen (Xị Béo Rage C3: 30 HP/s for 3s, cannot act while sleeping)
+    if (f.sleepTimer > 0 && f.hp > 0) {
+      const prevSleepBucket = Math.floor(f.sleepTimer * 1.4);
+      f.sleepTimer = Math.max(0, f.sleepTimer - dt);
+      f.hp = Math.min(f.maxHp, f.hp + 30 * dt);
+      if (Math.floor(f.sleepTimer * 1.4) !== prevSleepBucket) {
+        this.pool.spawnFloatingText(f.x + (Math.random() - 0.5) * 18, f.y - 95, 'Zzz +HP', '#A3E635', false, 0.85);
+      }
+    }
+
+    // Xị Béo Passive: Periodically eats snacks to heal 10% maxHp
+    if (f.def.id === 'xi_beo' && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.xiBeoFoodTimer -= dt;
+      if (f.xiBeoFoodTimer <= 0) {
+        f.xiBeoFoodTimer = 8.5;
+        const healAmt = Math.ceil(f.maxHp * 0.1);
+        const before = Math.ceil(f.hp);
+        f.hp = Math.min(f.maxHp, f.hp + healAmt);
+        const actual = Math.max(0, Math.ceil(f.hp) - before);
+        this.playSfx('heal');
+        this.pool.spawnBurst(f.x, f.y - 52, 8, '#F59E0B', 40, 140, 3, 6, 0.38, this.settings.graphicsQuality, 'circle', 180);
+        this.pool.spawnFloatingText(
+          f.x,
+          f.y - 98,
+          actual > 0 ? `ĂN VẶT +${actual} HP!` : 'ĂN VẶT!',
+          '#FBBF24',
+          false,
+          1.02
+        );
+      }
+    }
+
     // Rage Mode Timer
     if (f.isRageActive) {
       f.rageRemaining -= dt;
@@ -2368,10 +2476,10 @@ export class GameEngine {
           );
         }
       }
-      if (f.def.id === 'gojo' && f.rageRemaining > 0 && f.hp > 0) {
+      if (f.def.id === 'gojo' && f.rageRemaining > 5.0 && f.hp > 0) {
         for (const enemy of this.getEnemies(f, true)) {
           if (enemy.def.id !== 'steve') {
-            enemy.stunTimer = Math.max(enemy.stunTimer, Math.min(0.25, f.rageRemaining));
+            enemy.stunTimer = Math.max(enemy.stunTimer, Math.min(0.25, f.rageRemaining - 5.0));
             enemy.isBlocking = false;
             enemy.activeHitbox.active = false;
             enemy.milkCharge = 0;
@@ -2379,9 +2487,18 @@ export class GameEngine {
         }
         for (const m of this.minions) {
           if (this.isEnemyMinion(f, m) && m.hp > 0) {
-            m.stunTimer = Math.max(m.stunTimer || 0, Math.min(0.25, f.rageRemaining));
+            m.stunTimer = Math.max(m.stunTimer || 0, Math.min(0.25, f.rageRemaining - 5.0));
           }
         }
+      } else if (f.def.id === 'gojo' && f.rageRemaining <= 5.0 && !f.gojoDomainUnlockAnnounced) {
+        f.gojoDomainUnlockAnnounced = true;
+        for (const enemy of this.getEnemies(f, false)) {
+          if (enemy.def.id !== 'steve') enemy.stunTimer = 0;
+        }
+        for (const m of this.minions) {
+          if (this.isEnemyMinion(f, m)) m.stunTimer = 0;
+        }
+        this.pool.spawnFloatingText(f.x, f.y - 115, 'MỞ KHÓA 3 CHIÊU!', '#C084FC', true, 1.15);
       }
       if (Math.random() < 0.35 && this.settings.combatEffects) {
         this.pool.spawnParticle(
@@ -2416,7 +2533,7 @@ export class GameEngine {
       if (f.shadowExecTimer <= 0 && f.hp > 0) {
         f.invisTimer = 0;
         const execCastId = f.shadowExecCastId;
-        const botBlind = this.config.mode === 'vs_bot' && f.index === 1 && opp.invisTimer > 0;
+        const botBlind = (this.config.mode === 'vs_bot' || this.config.mode === 'boss') && f.index === 1 && opp.invisTimer > 0;
         if (botBlind) {
           // Bot cannot wallhack-teleport onto an invisible player!
           f.x = Math.max(60, Math.min(this.map.worldWidth - 60, f.x + f.facing * 130));
@@ -2480,22 +2597,66 @@ export class GameEngine {
       }
     }
 
-    // Time-stop / Freeze / Stun completely disables control
-    const incapacitated = f.stunTimer > 0 || f.freezeTimer > 0 || f.timeStopTimer > 0 || f.hp <= 0;
+    // Time-stop / Freeze / Stun / Sleep completely disables control
+    const incapacitated =
+      f.stunTimer > 0 || f.freezeTimer > 0 || f.timeStopTimer > 0 || f.sleepTimer > 0 || f.hp <= 0;
     if (incapacitated) {
       f.isBlocking = false;
       f.attachedVineId = null;
+      f.wallClingSide = 0;
       f.activeHitbox.active = false;
       f.milkCharge = 0;
       f.sukunaBarrageTimer = 0;
       f.sukunaBarrageKind = null;
+      f.xiBeoBlinkRemaining = 0;
+      f.xiBeoSlamActive = false;
       f.actionLockTimer = 0;
       if (f.timeStopTimer > 0 || f.freezeTimer > 0) {
         f.vx *= 0.85;
       } else {
         this.applyPhysics(dt, f);
       }
-      f.animState = f.hp <= 0 ? 'death' : 'hurt';
+      f.animState = f.hp <= 0 ? 'death' : f.sleepTimer > 0 ? 'idle' : 'hurt';
+      this.refreshBuffList(f);
+      return;
+    }
+
+    // Xị Béo Rage C2: 5 rapid alternating side teleports with instant damage & knockback
+    if (f.xiBeoBlinkRemaining > 0) {
+      f.xiBeoBlinkTimer -= dt;
+      if (f.xiBeoBlinkTimer <= 0) {
+        f.xiBeoBlinkTimer = 0.16;
+        const side = f.xiBeoBlinkRemaining % 2 === 1 ? -1 : 1;
+        f.x = Math.max(52, Math.min(this.map.worldWidth - 52, opp.x + side * 66));
+        f.y = opp.y;
+        f.vx = 0;
+        f.vy = 0;
+        f.facing = (-side) as 1 | -1;
+        this.playSfx('heavy');
+        this.pool.spawnBurst(f.x, f.y - 44, 10, '#F59E0B', 80, 240, 3, 7, 0.3, this.settings.graphicsQuality, 'ring', 0);
+        this.pool.spawnSlashTrail(opp.x, opp.y - 46, side === -1 ? 0.2 : Math.PI - 0.2, 68, '#FACC15');
+        if (opp.hp > 0) {
+          this.applyDamage(
+            f,
+            opp,
+            f.def.skills[1].damage * 0.44 * (f.baseDamage / 45),
+            f.def.skills[1].id,
+            'chaos',
+            (-side) * 320,
+            -160,
+            f.xiBeoBlinkRemaining === 1,
+            0.35,
+            true,
+            false,
+            f.xiBeoBlinkCastId
+          );
+        }
+        f.xiBeoBlinkRemaining -= 1;
+        if (f.xiBeoBlinkRemaining <= 0) {
+          f.actionLockTimer = 0.1;
+        }
+      }
+      f.animState = 'skill';
       this.refreshBuffList(f);
       return;
     }
@@ -2633,6 +2794,7 @@ export class GameEngine {
     let moveSpeed = f.baseSpeed;
     if (f.slowTimer > 0) moveSpeed *= 0.58;
     if (f.isRageActive) moveSpeed *= f.def.id === 'gojo' ? 2.0 : f.def.id === 'megumi' ? 1.1 : 1.15;
+    if (f.def.id === 'goat' && f.hp <= f.maxHp * 0.7) moveSpeed *= 1.1;
     if (f.chiliTimer > 0) moveSpeed *= 1.15;
     if (f.def.id === 'mit_to_bit' && f.invisTimer > 0 && f.isRageActive) moveSpeed *= 1.35;
     if (f.milkCharge > 0) moveSpeed *= 0.72;
@@ -2674,7 +2836,8 @@ export class GameEngine {
 
           // Detach from vine on Jump (launch!), Down (drop), Dash, or Skill cast
           const wantDetachDash = (inp.justPressed.dash || inp.doubleTapDashDir !== 0) && f.dashCooldown <= 0;
-          const gojoLockedOnVine = f.def.id === 'gojo' && f.isRageActive;
+          const gojoLockedOnVine =
+            f.def.id === 'gojo' && f.isRageActive && f.rageRemaining > 5.0;
           const wantDetachSkill =
             (!gojoLockedOnVine && (inp.justPressed.skill1 || inp.justPressed.skill2 || inp.justPressed.skill3)) ||
             inp.justPressed.attack;
@@ -2722,6 +2885,130 @@ export class GameEngine {
             this.playSfx('click');
             this.pool.spawnBurst(tipX, tipY, 5, '#4ADE80', 30, 90, 2, 4, 0.22, this.settings.graphicsQuality);
             break;
+          }
+        }
+      }
+    }
+
+    // Wall Cling & Climb with Fatigue (Bám tường & leo tường có độ mệt trượt tay)
+    if (f.wallClingSide === 0) {
+      f.wallStamina = Math.min(1, f.wallStamina + dt * (f.grounded ? 0.85 : 0.25));
+      if (
+        !f.grounded &&
+        !f.attachedVineId &&
+        !f.activeBeam &&
+        f.wallCooldown <= 0 &&
+        f.wallStamina > 0.12 &&
+        f.actionLockTimer <= 0 &&
+        f.rollingTimer <= 0 &&
+        !f.isBlocking &&
+        !inp.down &&
+        f.rootTimer <= 0 &&
+        f.stunTimer <= 0 &&
+        f.freezeTimer <= 0 &&
+        f.timeStopTimer <= 0 &&
+        f.sleepTimer <= 0
+      ) {
+        if (f.x <= 48 && inp.left) {
+          f.wallClingSide = -1;
+          f.wallClingDuration = 0;
+          f.jumpsUsed = 0;
+          f.vx = 0;
+          f.vy = Math.min(f.vy, 0);
+          f.facing = 1;
+          this.playSfx('click');
+          this.pool.spawnBurst(38, f.y - 44, 5, '#CBD5E1', 25, 80, 2, 4, 0.2, this.settings.graphicsQuality, 'smoke', 0);
+        } else if (f.x >= this.map.worldWidth - 48 && inp.right) {
+          f.wallClingSide = 1;
+          f.wallClingDuration = 0;
+          f.jumpsUsed = 0;
+          f.vx = 0;
+          f.vy = Math.min(f.vy, 0);
+          f.facing = -1;
+          this.playSfx('click');
+          this.pool.spawnBurst(this.map.worldWidth - 38, f.y - 44, 5, '#CBD5E1', 25, 80, 2, 4, 0.2, this.settings.graphicsQuality, 'smoke', 0);
+        }
+      }
+    }
+
+    if (f.wallClingSide !== 0) {
+      const side = f.wallClingSide;
+      const pressingAway = (side === -1 && inp.right) || (side === 1 && inp.left);
+      const wantAttackOrSkill =
+        inp.justPressed.attack ||
+        inp.justPressed.skill1 ||
+        inp.justPressed.skill2 ||
+        inp.justPressed.skill3 ||
+        ((inp.justPressed.dash || inp.doubleTapDashDir !== 0) && f.dashCooldown <= 0);
+
+      if (
+        f.grounded ||
+        f.attachedVineId ||
+        f.activeBeam ||
+        f.actionLockTimer > 0 ||
+        f.rollingTimer > 0 ||
+        f.isBlocking ||
+        f.rootTimer > 0 ||
+        f.stunTimer > 0 ||
+        f.freezeTimer > 0 ||
+        f.timeStopTimer > 0 ||
+        f.sleepTimer > 0 ||
+        wantAttackOrSkill
+      ) {
+        f.wallClingSide = 0;
+        f.wallClingDuration = 0;
+        f.wallCooldown = 0.25;
+      } else if (pressingAway) {
+        f.wallClingSide = 0;
+        f.wallClingDuration = 0;
+        f.wallCooldown = 0.28;
+        f.facing = (-side) as 1 | -1;
+        f.vx = -side * (inp.up ? 340 : 140);
+        if (inp.up) {
+          f.vy = -f.jumpForce * 0.94;
+          f.jumpsUsed = 1;
+          this.playSfx('jump');
+          this.pool.spawnBurst(f.x, f.y - 40, 6, '#CBD5E1', 50, 140, 2, 5, 0.24, this.settings.graphicsQuality, 'smoke', 0);
+        }
+      } else {
+        f.x = side === -1 ? 42 : this.map.worldWidth - 42;
+        f.vx = 0;
+        f.facing = (-side) as 1 | -1;
+        f.wallClingDuration += dt;
+        const drain = (0.14 + f.wallClingDuration * 0.055) * (inp.up ? 1.55 : 1.0) * dt;
+        f.wallStamina = Math.max(0, f.wallStamina - drain);
+
+        if (f.wallStamina <= 0) {
+          f.wallClingSide = 0;
+          f.wallClingDuration = 0;
+          f.wallCooldown = 1.45;
+          f.vx = -side * 125;
+          f.vy = 160;
+          this.playSfx('punch');
+          this.pool.spawnFloatingText(f.x, f.y - 96, 'TRƯỢT TAY!', '#FB923C', true, 1.05);
+          this.pool.spawnBurst(f.x, f.y - 50, 8, '#FDBA74', 50, 140, 2, 5, 0.28, this.settings.graphicsQuality, 'smoke', 0);
+        } else {
+          const fatigueFactor = Math.max(0, 1 - f.wallStamina);
+          if (inp.up) {
+            const climbSpeed = Math.max(95, 235 - fatigueFactor * 125);
+            f.vy = -climbSpeed;
+          } else if (inp.down) {
+            f.vy = 310;
+          } else {
+            f.vy = 26 + fatigueFactor * fatigueFactor * 220;
+          }
+          f.y = Math.max(90, f.y + f.vy * dt);
+          if (f.y >= this.map.groundY) {
+            f.y = this.map.groundY;
+            f.vy = 0;
+            f.grounded = true;
+            f.wallClingSide = 0;
+            f.wallClingDuration = 0;
+          } else {
+            f.grounded = false;
+            f.animState = inp.up ? 'run' : 'jump';
+            this.refreshBuffList(f);
+            return;
           }
         }
       }
@@ -2818,8 +3105,9 @@ export class GameEngine {
       this.performBasicAttack(f, inp.up);
     }
 
-    // Skills (with Skill Cancel support! Gojo locks all 3 skills while Domain Expansion Rage is active)
-    const gojoSkillsLocked = f.def.id === 'gojo' && f.isRageActive;
+    // Skills (with Skill Cancel support! Gojo locks all 3 skills for first 5s of Domain Expansion)
+    const gojoSkillsLocked =
+      f.def.id === 'gojo' && f.isRageActive && f.rageRemaining > 5.0;
     const canCastSkill =
       !gojoSkillsLocked &&
       (f.actionLockTimer <= 0 || f.canCancelToSkill) &&
@@ -2837,6 +3125,34 @@ export class GameEngine {
 
     // Physics & Ground/Platform Collisions
     this.applyPhysics(dt, f);
+
+    // Xị Béo C1 Leap Body-Slam impact detection (aerial hit or landing crush)
+    if (f.xiBeoSlamActive) {
+      const midAirHit =
+        opp.hp > 0 &&
+        f.vy > -140 &&
+        Math.abs(opp.x - f.x) < 76 &&
+        Math.abs(opp.y - f.y) < 72;
+      if (f.grounded || midAirHit) {
+        f.xiBeoSlamActive = false;
+        this.playSfx('explosion');
+        this.triggerShake(9, 0.22);
+        this.pool.spawnExplosion(f.x, f.y - 18, 120, '#F59E0B', this.settings.graphicsQuality);
+        const slamDmg = f.def.skills[0].damage * (f.isRageActive ? 1.25 : 1) * (f.baseDamage / 45);
+        for (const enemy of this.getEnemies(f, true)) {
+          if (Math.hypot(enemy.x - f.x, enemy.y - f.y) < 135) {
+            const kbDir = enemy.x >= f.x ? 1 : -1;
+            this.applyDamage(f, enemy, slamDmg, 'xi_crush', 'physical', kbDir * 320, -290, false, 0.6, true);
+          }
+        }
+        for (const m of this.minions) {
+          if (this.isEnemyMinion(f, m) && m.hp > 0 && Math.hypot(m.x - f.x, m.y - f.y) < 135) {
+            const kbDir = m.x >= f.x ? 1 : -1;
+            this.applyDamageToMinion(f, m, slamDmg, 'physical', kbDir * 320, -290, 0.6, false);
+          }
+        }
+      }
+    }
 
     // Auto-face opponent when idle/standing
     if (f.actionLockTimer <= 0 && f.rollingTimer <= 0 && Math.abs(f.vx) < 25) {
@@ -2976,10 +3292,12 @@ export class GameEngine {
     this.triggerFlash(rageFlashColor, f.def.id === 'gojo' ? 0.45 : 0.35);
     this.pool.spawnExplosion(f.x, f.y - 45, 95, rageFlashColor, this.settings.graphicsQuality);
     if (f.def.id === 'gojo') {
-      this.pool.spawnFloatingText(f.x, f.y - 118, 'LÃNH ĐỊA: VÔ LƯỢNG KHÔNG XỨ!', '#C084FC', true, 1.35);
+      f.gojoDomainUnlockAnnounced = false;
+      const domainStunDur = Math.min(5.0, f.rageRemaining);
+      this.pool.spawnFloatingText(f.x, f.y - 118, 'LÃNH ĐỊA: VÔ LƯỢNG KHÔNG XỨ (5s)!', '#C084FC', true, 1.32);
       for (const opp of this.getEnemies(f, true)) {
         if (opp.def.id !== 'steve') {
-          opp.stunTimer = Math.max(opp.stunTimer, f.rageRemaining);
+          opp.stunTimer = Math.max(opp.stunTimer, domainStunDur);
           opp.isBlocking = false;
           opp.activeHitbox.active = false;
           opp.milkCharge = 0;
@@ -2990,7 +3308,7 @@ export class GameEngine {
       }
       for (const m of this.minions) {
         if (this.isEnemyMinion(f, m) && m.hp > 0) {
-          m.stunTimer = Math.max(m.stunTimer || 0, f.rageRemaining);
+          m.stunTimer = Math.max(m.stunTimer || 0, domainStunDur);
         }
       }
     } else if (f.def.id === 'sukuna') {
@@ -3001,30 +3319,27 @@ export class GameEngine {
       this.pool.spawnFloatingText(f.x, f.y - 108, `NỘ: ${f.def.rageName}!`, '#FACC15', true, 1.3);
     }
 
-    // Universal Rage heal: +40% based on current HP (+ Seraphina's 15% maxHP bonus), cleanly rounded UP
-    const roundedHp = Math.max(0, Math.ceil(f.hp));
-    const baseRageHeal = roundedHp > 0 ? Math.ceil(roundedHp * 0.4) : 0;
-    const seraphinaBonus = f.def.id === 'seraphina' ? Math.ceil(f.maxHp * 0.15) : 0;
-    const targetHp = Math.min(f.maxHp, roundedHp + baseRageHeal + seraphinaBonus);
-    const actualHeal = Math.max(0, targetHp - roundedHp);
-    f.hp = targetHp;
+    // Universal Rage heal: restores 100% HP on Rage activation!
+    const prevHp = Math.max(0, Math.ceil(f.hp));
+    const actualHeal = Math.max(0, f.maxHp - prevHp);
+    f.hp = f.maxHp;
     f.delayedHp = Math.max(f.delayedHp, f.hp);
     if (actualHeal > 0) {
       this.pool.spawnBurst(
         f.x,
         f.y - 45,
-        12,
+        14,
         '#34D399',
         60,
-        180,
+        190,
         3,
         6,
-        0.45,
+        0.48,
         this.settings.graphicsQuality,
         'circle',
         -40
       );
-      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP`, '#34D399', false, 1.15);
+      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP (100%!)`, '#34D399', false, 1.15);
     }
 
     // Center-screen dramatic Rage Cut-In animation (pauses game simulation while running!)
@@ -3073,7 +3388,7 @@ export class GameEngine {
   }
 
   private executeSkill(f: FighterEntity, opp: FighterEntity, slot: 0 | 1 | 2): void {
-    if (f.def.id === 'gojo' && f.isRageActive) {
+    if (f.def.id === 'gojo' && f.isRageActive && f.rageRemaining > 5.0) {
       return;
     }
     f.canCancelToSkill = false;
@@ -4659,11 +4974,11 @@ export class GameEngine {
               f.actionLockTimer = 0.34;
               f.invulnTimer = Math.max(f.invulnTimer, 0.24);
               const targetX =
-                this.config.mode === 'vs_bot' && f.index === 1 && opp.invisTimer > 0
+                (this.config.mode === 'vs_bot' || this.config.mode === 'boss') && f.index === 1 && opp.invisTimer > 0
                   ? f.x + f.facing * 150
                   : opp.x - opp.facing * 58;
               const targetY =
-                this.config.mode === 'vs_bot' && f.index === 1 && opp.invisTimer > 0 ? f.y : opp.y;
+                (this.config.mode === 'vs_bot' || this.config.mode === 'boss') && f.index === 1 && opp.invisTimer > 0 ? f.y : opp.y;
               this.pool.spawnBurst(f.x, f.y - 45, 10, '#111827', 80, 220, 3, 7, 0.28, this.settings.graphicsQuality);
               f.x = Math.max(52, Math.min(this.map.worldWidth - 52, targetX));
               f.y = targetY;
@@ -4806,6 +5121,275 @@ export class GameEngine {
             angle: Math.atan2(dy, dx),
           });
           this.pool.spawnFloatingText(f.x, f.y - 106, 'THẬP CHỦNG: NUE!', '#FACC15', true, 1.12);
+        }
+        break;
+
+      // 21. XỊ BÉO (THỰC THẦN BỤI ĐỜI)
+      case 'xi_beo':
+        if (rage) {
+          if (slot === 0) {
+            // Nộ C1: Võ mồm gây choáng!
+            f.actionLockTimer = 0.34;
+            this.playSfx('heavy');
+            this.triggerShake(8, 0.22);
+            this.pool.spawnBurst(f.x + f.facing * 42, f.y - 54, 14, '#FACC15', 100, 290, 4, 8, 0.35, this.settings.graphicsQuality, 'ring', 0);
+            this.pool.spawnProjectile({
+              id: this.nextUid('mouth'),
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'chaos',
+              x: f.x + f.facing * 42,
+              y: f.y - 52,
+              vx: f.facing * 720,
+              vy: 0,
+              radius: 30,
+              damage: dmg,
+              knockbackX: f.facing * 320,
+              knockbackY: -200,
+              life: 0.45,
+              maxLife: 0.45,
+              color: '#F59E0B',
+              kind: 'mouth_wave',
+              gravity: 0,
+              bounces: 0,
+              piercing: true,
+              stunDuration: 1.6,
+              angle: f.facing === 1 ? 0 : Math.PI,
+            });
+            f.activeHitbox = {
+              active: true,
+              offsetX: f.facing * 64,
+              offsetY: -48,
+              w: 112,
+              h: 82,
+              damage: dmg * 0.65,
+              knockbackX: f.facing * 300,
+              knockbackY: -180,
+              isLauncher: false,
+              isHeavy: true,
+              skillId: skill.id,
+              element: 'chaos',
+              hitDelivered: false,
+              stunDuration: 1.6,
+              guardBreak: true,
+              castId,
+            };
+            this.pool.spawnFloatingText(f.x, f.y - 108, 'VÕ MỒM!!', '#FACC15', true, 1.25);
+          } else if (slot === 1) {
+            // Nộ C2: Dịch chuyển liên tục sang 2 phía 5 lần gây ST tức thì và đẩy lùi
+            f.xiBeoBlinkRemaining = 5;
+            f.xiBeoBlinkTimer = 0.01;
+            f.xiBeoBlinkCastId = castId;
+            f.invulnTimer = Math.max(f.invulnTimer, 0.9);
+            f.actionLockTimer = 0.9;
+            this.pool.spawnFloatingText(f.x, f.y - 110, '5 NHỊP DỊCH CHUYỂN!', '#FB923C', true, 1.2);
+          } else {
+            // Nộ C3: Ngủ (hồi 30 HP/s, không thể đánh trong 3s)
+            f.sleepTimer = 3.0;
+            f.vx = 0;
+            f.isBlocking = false;
+            f.activeHitbox.active = false;
+            f.actionLockTimer = 0.1;
+            this.playSfx('heal');
+            this.pool.spawnBurst(f.x, f.y - 40, 12, '#A3E635', 40, 120, 3, 6, 0.4, this.settings.graphicsQuality, 'circle', -40);
+            this.pool.spawnFloatingText(f.x, f.y - 108, 'NGỦ SAY (30 HP/s · 3s)!', '#A3E635', true, 1.15);
+          }
+        } else {
+          if (slot === 0) {
+            // C1: Nhảy đến trước rồi đè vào enemy
+            f.actionLockTimer = 0.25;
+            f.vx = f.facing * 440;
+            f.vy = -530;
+            f.grounded = false;
+            f.xiBeoSlamActive = true;
+            this.playSfx('jump');
+            this.pool.spawnBurst(f.x, f.y - 18, 10, '#F59E0B', 60, 180, 3, 6, 0.3, this.settings.graphicsQuality, 'smoke');
+            this.pool.spawnFloatingText(f.x, f.y - 102, 'NHẢY ĐÈ BẸP!', '#F59E0B', true, 1.08);
+          } else if (slot === 1) {
+            // C2: Xả rắm ra đằng sau (auto-aim đối thủ) + ST + Choáng + Ngộ độc
+            const targetDir: 1 | -1 = opp.x >= f.x ? 1 : -1;
+            f.facing = (-targetDir) as 1 | -1; // Xoay lưng về phía enemy!
+            f.actionLockTimer = 0.32;
+            this.playSfx('explosion');
+            this.triggerShake(6, 0.16);
+            this.pool.spawnBurst(f.x - f.facing * 26, f.y - 34, 14, '#84CC16', 70, 210, 5, 11, 0.45, this.settings.graphicsQuality, 'smoke', -20);
+            for (let k = -1; k <= 1; k++) {
+              this.pool.spawnProjectile({
+                id: this.nextUid('fart'),
+                ownerIndex: f.index,
+                skillId: skill.id,
+                castId,
+                element: 'chaos',
+                x: f.x - f.facing * 28,
+                y: f.y - 34 + k * 8,
+                vx: targetDir * (480 + Math.abs(k) * 40),
+                vy: k * 48,
+                radius: 26,
+                damage: dmg * (k === 0 ? 0.65 : 0.35),
+                knockbackX: targetDir * 240,
+                knockbackY: -170,
+                life: 0.72,
+                maxLife: 0.72,
+                color: '#84CC16',
+                kind: 'fart_cloud',
+                gravity: -20,
+                bounces: 0,
+                piercing: false,
+                stunDuration: 1.15,
+                poisonDuration: 4.0,
+                angle: 0,
+              });
+            }
+            this.pool.spawnFloatingText(f.x, f.y - 104, 'XẢ RẮM NGỘ ĐỘC!', '#84CC16', true, 1.1);
+          } else {
+            // C3: Ném thức ăn
+            f.actionLockTimer = 0.28;
+            this.playSfx('dash');
+            for (let i = 0; i < 3; i++) {
+              this.pool.spawnProjectile({
+                id: this.nextUid('food'),
+                ownerIndex: f.index,
+                skillId: skill.id,
+                castId,
+                element: 'physical',
+                x: f.x + f.facing * 32,
+                y: f.y - 48 - i * 8,
+                vx: f.facing * (540 + i * 75),
+                vy: -220 - i * 55,
+                radius: 17,
+                damage: dmg * 0.42,
+                knockbackX: f.facing * 170,
+                knockbackY: -120,
+                life: 1.3,
+                maxLife: 1.3,
+                color: i === 0 ? '#FB923C' : i === 1 ? '#FACC15' : '#EF4444',
+                kind: 'food_proj',
+                gravity: 640,
+                bounces: 1,
+                piercing: false,
+                angle: i * 0.6,
+              });
+            }
+            this.pool.spawnFloatingText(f.x, f.y - 102, 'NÉM THỨC ĂN!', '#FB923C', false, 1.05);
+          }
+        }
+        break;
+
+      // 22. GOAT (CHIẾN THẦN SƠN DƯƠNG)
+      case 'goat':
+        if (slot === 0) {
+          // C1: Tạo ra đàn dê con lao tới
+          f.actionLockTimer = 0.26;
+          const kidCount = rage ? 6 : 4;
+          const kidDmg = dmg * (rage ? 0.34 : 0.32);
+          this.playSfx('dash');
+          this.pool.spawnBurst(f.x + f.facing * 24, f.y - 24, 10, '#E2E8F0', 60, 180, 3, 7, 0.3, this.settings.graphicsQuality, 'smoke');
+          for (let i = 0; i < kidCount; i++) {
+            this.pool.spawnProjectile({
+              id: this.nextUid('goatkid'),
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'physical',
+              x: f.x + f.facing * (28 + i * 26),
+              y: f.y - 18,
+              vx: f.facing * (rage ? 640 : 540) + (i - 1.5) * 18 * f.facing,
+              vy: -140 - (i % 3) * 50,
+              radius: rage ? 19 : 16,
+              damage: kidDmg,
+              knockbackX: f.facing * 170,
+              knockbackY: -120,
+              life: 1.55,
+              maxLife: 1.55,
+              color: '#F8FAFC',
+              kind: 'goat_kid',
+              gravity: 860,
+              bounces: 99,
+              piercing: false,
+              angle: 0,
+            });
+          }
+          this.pool.spawnFloatingText(f.x, f.y - 104, 'ĐÀN DÊ CON XUNG PHONG!', '#E2E8F0', true, 1.1);
+        } else if (slot === 1) {
+          // C2: Gặm bụi cỏ tạo ra từ Bò Chiến Binh để hồi máu (hoặc cỏ dại nếu chưa có cỏ của Bò)
+          f.actionLockTimer = 0.32;
+          let nearestGrassIdx = -1;
+          let nearestDist = Infinity;
+          for (let zi = 0; zi < this.zones.length; zi++) {
+            const z = this.zones[zi];
+            if (z.kind === 'grass_trap') {
+              const d = Math.abs(z.x - f.x);
+              if (d < nearestDist) {
+                nearestDist = d;
+                nearestGrassIdx = zi;
+              }
+            }
+          }
+          if (nearestGrassIdx >= 0) {
+            const grass = this.zones[nearestGrassIdx];
+            f.x = Math.max(48, Math.min(this.map.worldWidth - 48, grass.x));
+            f.y = grass.y;
+            this.zones.splice(nearestGrassIdx, 1);
+            const healAmt = rage ? 240 : 160;
+            const prevHp = Math.ceil(f.hp);
+            f.hp = Math.min(f.maxHp, f.hp + healAmt);
+            f.delayedHp = Math.max(f.delayedHp, f.hp);
+            const gained = Math.max(0, Math.ceil(f.hp) - prevHp);
+            this.playSfx('heal');
+            this.pool.spawnBurst(f.x, f.y - 26, 16, '#22C55E', 70, 210, 4, 8, 0.45, this.settings.graphicsQuality, 'circle', 60);
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 104,
+              `GẶM BỤI CỎ BÒ +${gained || healAmt} HP!`,
+              '#4ADE80',
+              true,
+              1.2
+            );
+          } else {
+            const healAmt = rage ? 95 : 55;
+            const prevHp = Math.ceil(f.hp);
+            f.hp = Math.min(f.maxHp, f.hp + healAmt);
+            f.delayedHp = Math.max(f.delayedHp, f.hp);
+            const gained = Math.max(0, Math.ceil(f.hp) - prevHp);
+            this.playSfx('heal');
+            this.pool.spawnBurst(f.x, f.y - 24, 10, '#22C55E', 50, 140, 3, 6, 0.38, this.settings.graphicsQuality, 'circle', 50);
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 98,
+              `GẶM CỎ +${gained || healAmt} HP!`,
+              '#22C55E',
+              false,
+              1.05
+            );
+          }
+        } else {
+          // C3: Lao đến húc và đẩy lùi + stun cực xa
+          f.actionLockTimer = 0.35;
+          f.vx = f.facing * (rage ? 760 : 650);
+          f.invulnTimer = Math.max(f.invulnTimer, 0.16);
+          this.playSfx('heavy');
+          this.triggerShake(7, 0.18);
+          this.pool.spawnBurst(f.x, f.y - 42, 12, '#E2E8F0', 80, 240, 3, 7, 0.3, this.settings.graphicsQuality, 'smoke');
+          f.activeHitbox = {
+            active: true,
+            offsetX: f.facing * 48,
+            offsetY: -44,
+            w: 102,
+            h: 74,
+            damage: dmg,
+            knockbackX: f.facing * (rage ? 940 : 780),
+            knockbackY: rage ? -360 : -290,
+            isLauncher: true,
+            isHeavy: true,
+            skillId: skill.id,
+            element: 'physical',
+            hitDelivered: false,
+            stunDuration: rage ? 2.4 : 1.9,
+            guardBreak: true,
+            castId,
+          };
+          this.pool.spawnFloatingText(f.x, f.y - 108, 'SƠN DƯƠNG HÚC!', '#F8FAFC', true, 1.2);
         }
         break;
     }
@@ -5259,6 +5843,7 @@ export class GameEngine {
     let dmg = rawDamage;
     if (attacker) {
       if (attacker.isRageActive) dmg *= attacker.def.id === 'megumi' ? 1.11 : 1.22;
+      if (attacker.def.id === 'goat' && attacker.hp <= attacker.maxHp * 0.7) dmg *= 1.1;
       if (attacker.lmsTimer > 0) dmg *= 1.35;
       else if (attacker.def.id === 'megumi' && attacker.isRageActive) dmg *= 1.175;
       if (attacker.chiliTimer > 0) dmg *= 1.15;
@@ -5470,6 +6055,7 @@ export class GameEngine {
 
     // Rage Damage Boost (Megumi's 50% Mahoraga Rage grants half of Mahoraga's Rage + LMS boosts)
     if (attacker.isRageActive) dmg *= attacker.def.id === 'megumi' ? 1.11 : 1.22;
+    if (attacker.def.id === 'goat' && attacker.hp <= attacker.maxHp * 0.7) dmg *= 1.1;
     if (attacker.lmsTimer > 0) dmg *= 1.35;
     else if (attacker.def.id === 'megumi' && attacker.isRageActive) dmg *= 1.175;
     if (attacker.chiliTimer > 0) dmg *= 1.15;
@@ -5919,7 +6505,7 @@ export class GameEngine {
           pr.y = this.map.groundY - 18;
           if (pr.vy > 0) pr.vy = 0;
         }
-      } else if (pr.kind === 'megumi_rabbit') {
+      } else if (pr.kind === 'megumi_rabbit' || pr.kind === 'goat_kid') {
         if (pr.y >= this.map.groundY - pr.radius * 0.5) {
           pr.y = this.map.groundY - pr.radius * 0.5;
           pr.vy = -215 - (Math.random() * 45);
@@ -6116,6 +6702,10 @@ export class GameEngine {
             if (pr.burnDuration) {
               target.burnTimer = Math.max(target.burnTimer, pr.burnDuration);
               target.burnDps = 16;
+            }
+            if (pr.poisonDuration) {
+              target.poisonTimer = Math.max(target.poisonTimer, pr.poisonDuration);
+              target.poisonDps = 15;
             }
             if (pr.pullToOwner) {
               target.x = Math.max(48, Math.min(this.map.worldWidth - 48, owner.x + owner.facing * 64));
@@ -6890,6 +7480,8 @@ export class GameEngine {
       p1.rootTimer = 0;
       p1.slowTimer = 0;
       p1.burnTimer = 0;
+      p1.poisonTimer = 0;
+      p1.sleepTimer = 0;
       p1.freezeTimer = 0;
       p1.timeStopTimer = 0;
       p1.milkCharge = 0;
@@ -6906,6 +7498,7 @@ export class GameEngine {
       p1.shadowExecTimer = 0;
       p1.shadowExecCastId = 0;
       p1.gojoContactCooldown = 0;
+      p1.gojoDomainUnlockAnnounced = false;
       p1.infinityTimer = 0;
       p1.infinityUsedThisRound = false;
       p1.sukunaDashComboTimer = 0;
@@ -6916,6 +7509,14 @@ export class GameEngine {
       p1.megumiShadowCooldown = 0;
       p1.attachedVineId = null;
       p1.vineCooldown = 0;
+      p1.wallClingSide = 0;
+      p1.wallStamina = 1;
+      p1.wallClingDuration = 0;
+      p1.wallCooldown = 0;
+      p1.xiBeoFoodTimer = 8.5;
+      p1.xiBeoSlamActive = false;
+      p1.xiBeoBlinkTimer = 0;
+      p1.xiBeoBlinkRemaining = 0;
       this.resetStageHazards();
 
       // Spawn fresh scaled Bot enemy for next Wave!
@@ -6984,6 +7585,8 @@ export class GameEngine {
       f.rootTimer = 0;
       f.slowTimer = 0;
       f.burnTimer = 0;
+      f.poisonTimer = 0;
+      f.sleepTimer = 0;
       f.freezeTimer = 0;
       f.timeStopTimer = 0;
       f.skillCooldowns = [0, 0, 0];
@@ -6999,6 +7602,10 @@ export class GameEngine {
       f.vineAngle = 0;
       f.vineAngularVel = 0;
       f.vineCooldown = 0;
+      f.wallClingSide = 0;
+      f.wallStamina = 1;
+      f.wallClingDuration = 0;
+      f.wallCooldown = 0;
       f.animState = 'idle';
       // Mahoraga adaptation resets per round, while Copy remains unlocked & usable across the whole match!
       f.adaptationCounts = {};
@@ -7007,12 +7614,17 @@ export class GameEngine {
       f.shadowExecTimer = 0;
       f.shadowExecCastId = 0;
       f.gojoContactCooldown = 0;
+      f.gojoDomainUnlockAnnounced = false;
       f.sukunaDashComboTimer = 0;
       f.sukunaCounterTimer = 0;
       f.sukunaBarrageTimer = 0;
       f.sukunaBarrageKind = null;
       f.megumiShadowTimer = 0;
       f.megumiShadowCooldown = 0;
+      f.xiBeoFoodTimer = 8.5;
+      f.xiBeoSlamActive = false;
+      f.xiBeoBlinkTimer = 0;
+      f.xiBeoBlinkRemaining = 0;
     }
     this.initModeForRound();
     this.resetStageHazards();
@@ -7095,7 +7707,11 @@ export class GameEngine {
       const baseWin =
         diff === 'expert' ? 30 : diff === 'hard' ? 16 : diff === 'normal' ? 8 : 3;
       const modeMult =
-        this.config.mode === 'random_chaos' || this.config.mode === 'koth' ? 1.15 : 1;
+        this.config.mode === 'boss'
+          ? 1.55
+          : this.config.mode === 'random_chaos' || this.config.mode === 'koth'
+            ? 1.15
+            : 1;
       const scaledWin = Math.max(1, Math.floor(baseWin * roundScale * modeMult));
       breakdown.push({
         label: `Thắng ${this.config.mode.toUpperCase()} (${diff.toUpperCase()})`,
@@ -7308,6 +7924,15 @@ export class GameEngine {
     if (f.burnTimer > 0) {
       f.buffs.push({ id: 'burn', name: 'Thiêu Đốt', type: 'debuff', remaining: f.burnTimer, duration: 3, color: '#F97316' });
     }
+    if (f.poisonTimer > 0) {
+      f.buffs.push({ id: 'poison', name: 'Ngộ Độc', type: 'debuff', remaining: f.poisonTimer, duration: 4, color: '#84CC16' });
+    }
+    if (f.sleepTimer > 0) {
+      f.buffs.push({ id: 'sleep', name: 'Ngủ (+30 HP/s)', type: 'buff', remaining: f.sleepTimer, duration: 3, color: '#A3E635' });
+    }
+    if (f.def.id === 'goat' && f.hp > 0 && f.hp <= f.maxHp * 0.7) {
+      f.buffs.push({ id: 'goat_passive', name: '+10% DMG/SPD', type: 'buff', remaining: 10, duration: 10, color: '#4ADE80' });
+    }
     if (f.slowTimer > 0) {
       f.buffs.push({ id: 'slow', name: 'Làm Chậm', type: 'debuff', remaining: f.slowTimer, duration: 2.5, color: '#38BDF8' });
     }
@@ -7324,7 +7949,7 @@ export class GameEngine {
       const shownDelayedHp = koDraining
         ? Math.min(f.maxHp, Math.ceil(f.delayedHp + (f.delayedHp > 0 ? f.maxHp * 0.035 : 0)))
         : Math.ceil(f.delayedHp);
-      const gojoLocked = f.def.id === 'gojo' && f.isRageActive;
+      const gojoLocked = f.def.id === 'gojo' && f.isRageActive && f.rageRemaining > 5.0;
       return {
         id: f.def.id,
         name: f.def.name,
@@ -7432,7 +8057,11 @@ export class GameEngine {
       this.screenFlashAlpha,
       this.screenFlashColor,
       this.settings.graphicsQuality,
-      this.config.mode === 'local_1v1' || this.isOnlineHost || this.isOnlineGuest ? 'P2' : 'BOT',
+      this.config.mode === 'boss'
+        ? 'BOSS'
+        : this.config.mode === 'local_1v1' || this.isOnlineHost || this.isOnlineGuest
+          ? 'P2'
+          : 'BOT',
       this.kothZone,
       this.platformBrokenTimers,
       this.vineStates,

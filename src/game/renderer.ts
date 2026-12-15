@@ -1370,6 +1370,84 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(12, -2, 3, 0, Math.PI * 2);
       ctx.fill();
+    } else if (pr.kind === 'food_proj') {
+      // Burger / Drumstick food projectile
+      ctx.rotate(time * 12);
+      ctx.fillStyle = '#D97706';
+      ctx.beginPath();
+      ctx.arc(0, -3, pr.radius * 0.75, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#22C55E';
+      ctx.fillRect(-pr.radius * 0.78, -3, pr.radius * 1.56, 3);
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(-pr.radius * 0.72, 0, pr.radius * 1.44, 4);
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.roundRect(-pr.radius * 0.75, 4, pr.radius * 1.5, 4, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FEF3C7';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.radius * 0.85, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (pr.kind === 'fart_cloud') {
+      // Toxic green swirling fart cloud
+      const pulse = 1 + Math.sin(time * 14) * 0.14;
+      ctx.globalAlpha = 0.76;
+      ctx.fillStyle = '#4D7C0F';
+      ctx.beginPath();
+      ctx.arc(-5, 2, pr.radius * 0.75 * pulse, 0, Math.PI * 2);
+      ctx.arc(6, -4, pr.radius * 0.65 * pulse, 0, Math.PI * 2);
+      ctx.arc(0, 5, pr.radius * 0.7 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#A3E635';
+      ctx.beginPath();
+      ctx.arc(2, 0, pr.radius * 0.45 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'goat_kid') {
+      // Charging baby mountain goat
+      const dir = pr.vx >= 0 ? 1 : -1;
+      ctx.scale(dir, 1);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.roundRect(-14, -10, 24, 15, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      // Legs
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-10, 5, 4, 6);
+      ctx.fillRect(4, 5, 4, 6);
+      // Head & tiny horns
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.arc(12, -8, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(10, -14);
+      ctx.quadraticCurveTo(6, -22, 2, -19);
+      ctx.stroke();
+      ctx.fillStyle = '#10B981';
+      ctx.beginPath();
+      ctx.arc(15, -9, 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'mouth_wave') {
+      // Võ Mồm golden sonic wave ring
+      const dir = pr.vx >= 0 ? 1 : -1;
+      ctx.scale(dir, 1);
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(-4, 0, pr.radius * 0.9, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.stroke();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(4, 0, pr.radius * 0.55, -Math.PI * 0.4, Math.PI * 0.4);
+      ctx.stroke();
     } else {
       ctx.fillStyle = pr.color;
       ctx.beginPath();
@@ -1593,6 +1671,7 @@ export class GameRenderer {
         ctx.stroke();
       }
       if (f.stunTimer > 0) {
+        ctx.save();
         ctx.scale(f.facing, 1);
         ctx.fillStyle = '#FACC15';
         for (let s = 0; s < 3; s++) {
@@ -1601,12 +1680,75 @@ export class GameRenderer {
           ctx.arc(Math.cos(a) * 20, -98 + Math.sin(a) * 5, 4, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.restore();
+      }
+      if (f.poisonTimer > 0) {
+        ctx.save();
+        ctx.fillStyle = '#84CC16';
+        for (let p = 0; p < 3; p++) {
+          const py = -25 - ((time * 36 + p * 24) % 62);
+          const px = Math.sin(time * 5 + p * 2.2) * 16;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      if (f.sleepTimer > 0) {
+        ctx.save();
+        ctx.scale(f.facing, 1);
+        ctx.fillStyle = 'rgba(147, 197, 253, 0.2)';
+        ctx.strokeStyle = '#60A5FA';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, -44, 42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = '800 13px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#BAE6FD';
+        const floatZ = (time * 18) % 18;
+        ctx.fillText('Z', 16, -82 - floatZ * 0.4);
+        ctx.font = '800 16px "JetBrains Mono", monospace';
+        ctx.fillText('Z', 24, -96 - floatZ * 0.7);
+        ctx.restore();
+      }
+      if (f.def.id === 'goat' && f.hp <= f.maxHp * 0.7) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, -45, 36 + Math.sin(time * 12) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
     }
 
     ctx.restore();
 
-    // Distinct Overhead Player Arrow & Tag (Red Team vs Blue Team / BOT)
+    // Wall Cling Fatigue Meter (Hiển thị thanh độ mệt khi bám/leo tường)
+    if (f.wallClingSide !== 0 && f.hp > 0) {
+      ctx.save();
+      const barX = f.wallClingSide === -1 ? f.x + 28 : f.x - 36;
+      const barY = f.y - 78;
+      const barW = 8;
+      const barH = 54;
+      const ratio = Math.max(0, Math.min(1, f.wallStamina));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, barH, 4);
+      ctx.fill();
+      ctx.stroke();
+      const fillH = Math.max(2, (barH - 4) * ratio);
+      ctx.fillStyle = ratio > 0.55 ? '#22C55E' : ratio > 0.25 ? '#FACC15' : '#EF4444';
+      ctx.beginPath();
+      ctx.roundRect(barX + 2, barY + barH - 2 - fillH, barW - 4, fillH, 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Distinct Overhead Player Arrow & Tag (Red Team vs Blue Team / BOT / BOSS)
     const arrowAlpha = isHidden ? (isBotMode && f.team === 0 ? 0.38 : 0) : 0.96;
     if (f.hp > 0 && arrowAlpha > 0) {
       ctx.save();
@@ -1616,8 +1758,20 @@ export class GameRenderer {
       ctx.globalAlpha = arrowAlpha;
 
       const isRedTeam = f.team === 0;
-      const fill = isRedTeam ? '#EF4444' : overheadLabel === 'BOT' ? '#06B6D4' : '#3B82F6';
-      const tagBg = isRedTeam ? '#7F1D1D' : overheadLabel === 'BOT' ? '#164E63' : '#1E3A8A';
+      const fill = isRedTeam
+        ? '#EF4444'
+        : overheadLabel === 'BOSS'
+          ? '#F59E0B'
+          : overheadLabel === 'BOT'
+            ? '#06B6D4'
+            : '#3B82F6';
+      const tagBg = isRedTeam
+        ? '#7F1D1D'
+        : overheadLabel === 'BOSS'
+          ? '#7C2D12'
+          : overheadLabel === 'BOT'
+            ? '#164E63'
+            : '#1E3A8A';
 
       // Tag Box
       ctx.font = '800 12px "JetBrains Mono", monospace';
@@ -2470,6 +2624,90 @@ export class GameRenderer {
         break;
       }
 
+      case 'xi_beo': {
+        // Xị Béo: Big round brawler with snack/burger & golden headband
+        drawLegs('#7C2D12', '#1C1917');
+        // Wide round belly torso
+        ctx.fillStyle = '#EA580C';
+        ctx.beginPath();
+        ctx.ellipse(0, -42 + bob, 24, 23, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        // Big cream belly apron / bib
+        ctx.fillStyle = '#FEF3C7';
+        ctx.beginPath();
+        ctx.ellipse(4, -39 + bob, 16, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Chubby head
+        drawHead(18, '#FDBA74', -2);
+        // Red/amber headband
+        ctx.fillStyle = isRage ? '#FACC15' : '#DC2626';
+        ctx.fillRect(-16, -77 + bob, 32, 6);
+        // Cheeks & big grin
+        ctx.fillStyle = '#FB7185';
+        ctx.beginPath();
+        ctx.arc(10, -64 + bob, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = isRage ? '#FACC15' : '#1E293B';
+        ctx.beginPath();
+        ctx.arc(8, -70 + bob, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        drawArm('#FDBA74', '#EA580C');
+        // Burger snack in hand when idle or eating
+        if (!isAtk) {
+          ctx.fillStyle = '#D97706';
+          ctx.beginPath();
+          ctx.arc(22 + armPunch, -46 + bob, 6, Math.PI, 0);
+          ctx.fill();
+          ctx.fillStyle = '#22C55E';
+          ctx.fillRect(16 + armPunch, -46 + bob, 12, 2);
+          ctx.fillStyle = '#78350F';
+          ctx.fillRect(16 + armPunch, -44 + bob, 12, 3);
+        }
+        break;
+      }
+
+      case 'goat': {
+        // Goat: Agile mountain goat martial artist with curved horns & emerald scarf
+        drawLegs('#334155', '#0F172A');
+        drawTorso(30, 38, '#E2E8F0');
+        // Emerald martial sash
+        ctx.fillStyle = isRage ? '#F59E0B' : '#10B981';
+        ctx.fillRect(-15, -36 + bob, 30, 7);
+        // Goat head & muzzle
+        drawHead(15, '#F8FAFC', -3);
+        ctx.fillStyle = '#E2E8F0';
+        ctx.beginPath();
+        ctx.ellipse(14, -63 + bob, 7, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Goatee beard
+        ctx.fillStyle = '#CBD5E1';
+        ctx.beginPath();
+        ctx.moveTo(11, -59 + bob);
+        ctx.lineTo(15, -50 + bob);
+        ctx.lineTo(7, -56 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Sharp curved horns
+        ctx.strokeStyle = isRage ? '#F59E0B' : '#D97706';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(-2, -79 + bob);
+        ctx.quadraticCurveTo(-14, -98 + bob, -22, -84 + bob);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(5, -79 + bob);
+        ctx.quadraticCurveTo(-5, -97 + bob, -12, -86 + bob);
+        ctx.stroke();
+        // Glowing goat eyes
+        ctx.fillStyle = isRage ? '#F59E0B' : '#10B981';
+        ctx.fillRect(7, -70 + bob, 6, 3);
+        drawArm('#F8FAFC', '#334155');
+        break;
+      }
+
       default: {
         drawLegs('#334155', '#0F172A');
         drawTorso(32, 36, playerIdx === 0 ? '#EF4444' : '#3B82F6');
@@ -3226,6 +3464,40 @@ export class GameRenderer {
           ctx.fill();
         }
         ctx.restore();
+        break;
+      }
+
+      case 'xi_beo': {
+        // Golden shockwave rings & floating food energy
+        for (let r = 0; r < 3; r++) {
+          ctx.strokeStyle = r === 0 ? '#F59E0B' : '#84CC16';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, (44 + r * 20) * (0.7 + p * 0.4), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#FDE047';
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'goat': {
+        // Twin curved horn crest & emerald storm aura
+        ctx.strokeStyle = '#10B981';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 74, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(-22, -12, 46, Math.PI * 0.7, Math.PI * 1.9);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(22, -12, 46, Math.PI * 1.1, Math.PI * 2.3);
+        ctx.stroke();
         break;
       }
 
