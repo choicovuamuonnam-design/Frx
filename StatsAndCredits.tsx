@@ -165,7 +165,7 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
           <ul className="text-xs text-slate-400 space-y-1.5 list-disc pl-4">
             <li>Ví dụ Combo: Đấm → Đấm → Hất tung → Nhảy → Kỹ năng 1 → Kỹ năng 2.</li>
             <li>Nhấn đúp Trái/Phải hoặc phím Dash để lướt nhanh kèm khung hình bất tử.</li>
-            <li>Khi thanh Nộ đạt 100%, nhấn phím Rage để hồi +400 HP và cường hóa toàn bộ 3 kỹ năng!</li>
+            <li>Khi thanh Nộ đạt 100%, nhấn phím Rage để hồi 50% máu tối đa của nhân vật và cường hóa toàn bộ 3 kỹ năng!</li>
           </ul>
         </div>
 

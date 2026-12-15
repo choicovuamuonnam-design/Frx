@@ -279,7 +279,6 @@ export class GameEngine {
         boss.delayedHp = boss.maxHp;
         boss.baseDamage *= 2;
         boss.baseSpeed *= 0.5;
-        boss.rageGainFactor *= 0.5;
       }
     }
 
@@ -3317,9 +3316,11 @@ export class GameEngine {
       this.pool.spawnFloatingText(f.x, f.y - 108, `NỘ: ${f.def.rageName}!`, '#FACC15', true, 1.3);
     }
 
-    // Universal Rage heal: hồi +400 HP khi kích hoạt Nộ
+    // Universal Rage heal: hồi 50% máu tối đa của nhân vật khi kích hoạt Nộ.
+    // Lượng hồi được tính theo maxHp hiện tại và không vượt quá giới hạn máu tối đa.
     const prevHp = Math.max(0, Math.ceil(f.hp));
-    const healTarget = Math.min(f.maxHp, prevHp + 400);
+    const rageHeal = Math.ceil(f.maxHp * 0.5);
+    const healTarget = Math.min(f.maxHp, prevHp + rageHeal);
     const actualHeal = Math.max(0, healTarget - prevHp);
     f.hp = healTarget;
     f.delayedHp = Math.max(f.delayedHp, f.hp);
@@ -6324,20 +6325,12 @@ export class GameEngine {
       defender.juggleResetTimer = 2.0;
     }
 
-    // Rage Gain (both attacker and defender!)
-    // Công thức: % nộ cộng = sát thương × 0.05 (áp dụng cho mọi nhân vật)
-    if (this.config.rageEnabled) {
-      const weatherRage = this.config.weatherEffectsEnabled ? WEATHER_CATALOG[this.weather].rageGainMultiplier : 1;
-      const rageFromDamage = finalDmg * 0.05;
-      if (!attacker.isRageActive) {
-        attacker.rage = Math.min(
-          100,
-          attacker.rage + rageFromDamage * attacker.rageGainFactor * weatherRage * counter.rageGainMultiplier
-        );
-      }
-      if (!defender.isRageActive) {
-        defender.rage = Math.min(100, defender.rage + rageFromDamage * defender.rageGainFactor * weatherRage);
-      }
+    // Rage Gain: chỉ người gây sát thương được tích Nộ.
+    // Công thức chung: % Nộ cộng = sát thương thực tế gây ra × 0.05.
+    // Ví dụ: 100 damage = 5% Nộ. Không cộng Nộ khi nhận sát thương.
+    if (this.config.rageEnabled && !attacker.isRageActive && finalDmg > 0) {
+      const rageFromDamage = finalDmg * 0.05 * attacker.rageGainFactor;
+      attacker.rage = Math.min(100, attacker.rage + rageFromDamage);
     }
 
     // Feedback: Hit-stop, Screen Shake, Flash, Particles, Blood, Damage Numbers, SFX

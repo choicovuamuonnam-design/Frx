@@ -60,7 +60,7 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Ngọc Cuồng Nộ',
     category: 'relic',
     price: 260,
-    description: 'Tăng +18% Tốc độ tích Nộ khi đánh hoặc nhận đòn.',
+    description: 'Tăng +18% Nộ nhận được khi gây sát thương.',
     color: '#F97316',
     bonuses: { rageGainPct: 0.18 },
   },
