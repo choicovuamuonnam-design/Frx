@@ -17,27 +17,27 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
       : 0;
 
   return (
-    <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-6 md:p-8 max-w-6xl mx-auto flex flex-col gap-6">
-      <header className="flex items-center gap-4 pb-5 border-b border-slate-800">
+    <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 p-3.5 sm:p-6 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] max-w-6xl mx-auto flex flex-col gap-4 sm:gap-6">
+      <header className="flex items-center gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-slate-800">
         <button
           onClick={() => {
             soundEngine.playSfx('click');
             onBack();
           }}
-          className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors"
+          className="flex items-center gap-2 px-3.5 sm:px-4 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
           Back
         </button>
-        <div>
-          <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white truncate">
             Statistics & Achievements
           </h1>
-          <p className="text-xs text-slate-400">Hồ sơ chiến đấu tích lũy của bạn</p>
+          <p className="text-[11px] sm:text-xs text-slate-400">Hồ sơ chiến đấu tích lũy của bạn</p>
         </div>
       </header>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
         {[
           { label: 'Trận đã đấu', val: stats.matchesPlayed },
           { label: 'Chiến thắng', val: stats.matchesWon },
@@ -45,7 +45,6 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
           { label: 'Tổng Kills', val: stats.totalKills },
           { label: 'Combo cao nhất', val: `${stats.highestCombo} Hits` },
           { label: 'Tổng Crits', val: stats.totalCrits },
-          { label: 'Survival Cao Nhất', val: `Wave ${stats.bestSurvivalWave || 0}` },
         ].map((item) => (
           <div
             key={item.label}
@@ -122,30 +121,30 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-6 md:p-8 max-w-5xl mx-auto flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-800">
-        <div className="flex items-center gap-4">
+    <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 p-3.5 sm:p-6 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] max-w-5xl mx-auto flex flex-col gap-4 sm:gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-slate-800">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
           <button
             onClick={() => {
               soundEngine.playSfx('click');
               onBack();
             }}
-            className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors"
+            className="flex items-center gap-2 px-3.5 sm:px-4 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             Back
           </button>
-          <div>
-            <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white truncate">
               Credits & Combat Guide
             </h1>
-            <p className="text-xs text-slate-400">
-              Cơ chế Combo, Rage Mode và Tương tác Thời tiết động
+            <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+              Cơ chế Combo, Rage Mode và Thời tiết động
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 px-3.5 py-2 bg-[#141824] border border-slate-800 rounded-lg">
+        <div className="flex items-center gap-2 px-3.5 min-h-[44px] bg-[#141824] border border-slate-800 rounded-lg shrink-0">
           <Coins className="w-4 h-4 text-amber-400" />
           <span className="font-mono-num text-sm font-bold text-amber-300">
             {coins.toLocaleString()}
@@ -154,7 +153,7 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         </div>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
         <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 space-y-3">
           <h2 className="font-display text-xl font-bold uppercase text-amber-400">
             Hệ thống Combo & Skill Cancel
@@ -190,10 +189,10 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         </div>
       </div>
 
-      <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 text-sm text-slate-300 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 text-sm text-slate-300 flex flex-wrap items-center justify-between gap-4">
         <span>Made by minh.taybe</span>
 
-        <form onSubmit={handleSubmitCode} className="flex flex-wrap items-center gap-2">
+        <form onSubmit={handleSubmitCode} className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <input
             type="text"
             value={codeInput}
@@ -202,11 +201,11 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
               if (feedback) setFeedback(null);
             }}
             placeholder="Nhập mã..."
-            className="w-40 sm:w-48 px-3 py-1.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-xs text-white placeholder:text-slate-500"
+            className="flex-1 sm:flex-none sm:w-48 min-h-[42px] px-3 py-1.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-base sm:text-xs text-white placeholder:text-slate-500"
           />
           <button
             type="submit"
-            className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors"
+            className="px-4 min-h-[42px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors"
           >
             Nhận
           </button>

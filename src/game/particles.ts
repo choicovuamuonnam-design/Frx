@@ -77,7 +77,8 @@ export interface Projectile {
     | 'food_proj'
     | 'fart_cloud'
     | 'goat_kid'
-    | 'mouth_wave';
+    | 'mouth_wave'
+    | 'shockwave';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -125,6 +126,7 @@ export interface GroundZone {
   damagePerTick: number;
   color: string;
   triggered?: boolean;
+  hitTargets?: number;
   castId?: number;
 }
 

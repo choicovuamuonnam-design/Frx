@@ -277,6 +277,7 @@ class OnlineClientService {
     maxPlayers?: number;
     autoRotateWinner?: boolean;
     characterId: string;
+    characterLevel?: number;
     accessories: string[];
     accessoryLevels: Record<string, number>;
     rules?: Partial<OnlineRoomRules>;
@@ -302,6 +303,7 @@ class OnlineClientService {
     code: string;
     name: string;
     characterId: string;
+    characterLevel?: number;
     accessories: string[];
     accessoryLevels: Record<string, number>;
   }): Promise<AckResponse> {
@@ -332,6 +334,7 @@ class OnlineClientService {
   public updateSelection(payload: {
     name?: string;
     characterId?: string;
+    characterLevel?: number;
     accessories?: string[];
     accessoryLevels?: Record<string, number>;
   }): void {

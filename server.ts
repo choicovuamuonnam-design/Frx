@@ -16,7 +16,7 @@ type WeatherType =
   | 'sandstorm'
   | 'heatwave';
 
-type OnlineVariant = 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
+type OnlineVariant = 'standard';
 type OnlineTeamSize = 1 | 2 | 3 | 4;
 type OnlineTeamSlot = 0 | 1 | 'spectator';
 type RoomVisibility = 'public' | 'private';
@@ -42,6 +42,7 @@ interface RoomPlayerInternal {
   token: string;
   name: string;
   characterId: string;
+  characterLevel: number;
   accessories: string[];
   accessoryLevels: Record<string, number>;
   ready: boolean;
@@ -151,9 +152,6 @@ const ALLOWED_WEATHERS = new Set([
 
 const ALLOWED_VARIANTS = new Set<OnlineVariant>([
   'standard',
-  'koth',
-  'random_chaos',
-  'sudden_death',
 ]);
 
 const CONTROL_ACTIONS: ControlAction[] = [
@@ -204,6 +202,12 @@ function sanitizeName(raw: unknown, fallback: string, maxLen = 20): string {
 
 function sanitizeCharId(raw: unknown): string {
   return typeof raw === 'string' && ALLOWED_CHARS.has(raw) ? raw : 'doraemon';
+}
+
+function sanitizeCharLevel(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(3, Math.floor(n)));
 }
 
 function sanitizeVisibility(raw: unknown, fallback: RoomVisibility = 'private'): RoomVisibility {
@@ -384,6 +388,7 @@ function toPublicPlayer(p: RoomPlayerInternal) {
     team: p.team,
     name: p.name,
     characterId: p.characterId,
+    characterLevel: p.characterLevel,
     accessories: p.accessories,
     accessoryLevels: p.accessoryLevels,
     ready: p.ready,
@@ -615,6 +620,7 @@ async function startServer() {
           token,
           name: hostName,
           characterId: sanitizeCharId(p.characterId),
+          characterLevel: sanitizeCharLevel(p.characterLevel),
           accessories: sanitizeAccessories(p.accessories),
           accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
           ready: true,
@@ -697,6 +703,7 @@ async function startServer() {
         token,
         name: sanitizeName(p.name, `Người chơi ${room.members.length + 2}`),
         characterId: sanitizeCharId(p.characterId),
+        characterLevel: sanitizeCharLevel(p.characterLevel),
         accessories: sanitizeAccessories(p.accessories),
         accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
         ready: false,
@@ -786,6 +793,7 @@ async function startServer() {
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
 
       if (p.characterId !== undefined) player.characterId = sanitizeCharId(p.characterId);
+      if (p.characterLevel !== undefined) player.characterLevel = sanitizeCharLevel(p.characterLevel);
       if (p.accessories !== undefined) player.accessories = sanitizeAccessories(p.accessories);
       if (p.accessoryLevels !== undefined) player.accessoryLevels = sanitizeAccLevels(p.accessoryLevels);
       if (p.name !== undefined) player.name = sanitizeName(p.name, player.name);

@@ -171,7 +171,7 @@ export class BotController {
       }
     }
 
-    if (this.blockTimer > 0 && this.wantBlock) {
+    if (this.blockTimer > 0 && this.wantBlock && self.rootTimer <= 0) {
       out.block = true;
     } else {
       this.wantBlock = false;
@@ -184,7 +184,7 @@ export class BotController {
       }
     }
 
-    // 4. Special handling for Bò Chiến Binh Milk Beam charge
+    // 4. Special handling for Bò Chiến Binh Milk Beam charge (3s)
     if (self.def.id === 'bo_chien_binh' && this.holdingMilkCharge) {
       this.milkHoldElapsed += dt;
       out.skill1 = true;
@@ -193,7 +193,8 @@ export class BotController {
       if (
         (!oppInvisible && dist < 95 && opp.stunTimer <= 0 && opp.rootTimer <= 0 && difficulty !== 'easy') ||
         self.stunTimer > 0 ||
-        self.milkCharge >= 5
+        self.boBeamLockTimer > 0 ||
+        self.milkCharge >= 3
       ) {
         this.holdingMilkCharge = false;
         this.milkHoldElapsed = 0;
@@ -273,10 +274,12 @@ export class BotController {
         const canPunch = dist < 112 && Math.abs(dy) < 95 && self.attackCooldown <= 0;
         const gojoSkillsLocked =
           self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5;
+        const boBeamSkillsLocked =
+          self.def.id === 'bo_chien_binh' && self.boBeamLockTimer > 0;
         const skillReady = [
-          !gojoSkillsLocked && self.skillCooldowns[0] <= 0,
-          !gojoSkillsLocked && self.skillCooldowns[1] <= 0,
-          !gojoSkillsLocked && self.skillCooldowns[2] <= 0,
+          !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[0] <= 0,
+          !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[1] <= 0,
+          !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[2] <= 0,
         ];
 
         // Character-specific tactical priorities
@@ -539,6 +542,7 @@ export class BotController {
       this.wantJump = true;
       if (
         !(self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5) &&
+        !(self.def.id === 'bo_chien_binh' && self.boBeamLockTimer > 0) &&
         self.skillCooldowns[0] <= 0 &&
         Math.random() < 0.6 * diffScale
       ) {

@@ -17,7 +17,9 @@ import {
   ACCESSORIES,
   ACHIEVEMENTS,
   getAccessoryUpgradeCost,
+  getCharacterUpgradeCost,
   MAX_ACCESSORY_LEVEL,
+  MAX_CHARACTER_LEVEL,
 } from './game/shopData';
 import {
   applyMatchToMissions,
@@ -59,7 +61,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#0B0D14] text-slate-100 flex items-center justify-center p-6">
+        <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 flex items-center justify-center p-4 sm:p-6">
           <div className="bg-[#141824] border border-slate-700 rounded-2xl p-6 max-w-md w-full text-center space-y-4">
             <h1 className="font-display text-3xl font-bold uppercase text-amber-400">
               Frx Arena!
@@ -158,6 +160,7 @@ export default function App() {
         name: p.name,
         team: (idx < redTeam.length ? 0 : 1) as 0 | 1,
         characterId: p.characterId,
+        characterLevel: p.characterLevel || 1,
         accessories: p.accessories,
         accessoryLevels: p.accessoryLevels,
       }));
@@ -180,6 +183,8 @@ export default function App() {
         mapId: room.rules.mapId,
         p1CharacterId: p1Anchor.characterId,
         p2CharacterId: p2Anchor.characterId,
+        p1CharacterLevel: p1Anchor.characterLevel || 1,
+        p2CharacterLevel: p2Anchor.characterLevel || 1,
         p1Accessories: p1Anchor.accessories,
         p2Accessories: p2Anchor.accessories,
         accessoryLevels: mergedLevels,
@@ -264,10 +269,34 @@ export default function App() {
         ...prev,
         coins: prev.coins - price + bonusCoins,
         unlockedCharacters: nextUnlocked,
+        characterLevels: {
+          ...prev.characterLevels,
+          [charId]: Math.max(1, prev.characterLevels[charId] || 1),
+        },
         stats: {
           ...prev.stats,
           totalCoinsEarned: prev.stats.totalCoinsEarned + bonusCoins,
           unlockedAchievements: nextAch,
+        },
+      };
+    });
+  };
+
+  const handleUpgradeCharacter = (charId: string) => {
+    const char = CHARACTERS.find((c) => c.id === charId);
+    if (!char) return;
+    setSaveData((prev) => {
+      if (!prev.unlockedCharacters.includes(charId)) return prev;
+      const currentLevel = Math.max(1, prev.characterLevels[charId] || 1);
+      if (currentLevel >= MAX_CHARACTER_LEVEL) return prev;
+      const cost = getCharacterUpgradeCost(char, currentLevel);
+      if (prev.coins < cost) return prev;
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        characterLevels: {
+          ...prev.characterLevels,
+          [charId]: currentLevel + 1,
         },
       };
     });
@@ -377,15 +406,6 @@ export default function App() {
           totalCrits: prev.stats.totalCrits + (countBotProgress ? result.p1Stats.critsLanded : 0),
           totalCoinsEarned: prev.stats.totalCoinsEarned + result.coinsEarned,
           unlockedAchievements: nextAch,
-          bestSurvivalWave: result.survivalWave
-            ? Math.max(prev.stats.bestSurvivalWave, result.survivalWave)
-            : prev.stats.bestSurvivalWave,
-          kothWins:
-            prev.stats.kothWins +
-            (countBotProgress && result.mode === 'koth' && result.winner === 'p1' ? 1 : 0),
-          chaosWins:
-            prev.stats.chaosWins +
-            (countBotProgress && result.mode === 'random_chaos' && result.winner === 'p1' ? 1 : 0),
         },
         missions: applyMatchToMissions(prev.missions, result),
       };
@@ -496,6 +516,7 @@ export default function App() {
       return (
         <OnlineLobby
           unlockedCharacters={saveData.unlockedCharacters}
+          characterLevels={saveData.characterLevels}
           unlockedAccessories={saveData.unlockedAccessories}
           accessoryLevels={saveData.accessoryLevels}
           equippedP1={saveData.equippedP1Accessories}
@@ -516,6 +537,7 @@ export default function App() {
       return (
         <PlaySetup
           unlockedCharacters={saveData.unlockedCharacters}
+          characterLevels={saveData.characterLevels}
           unlockedAccessories={saveData.unlockedAccessories}
           accessoryLevels={saveData.accessoryLevels}
           equippedP1={saveData.equippedP1Accessories}
@@ -531,6 +553,7 @@ export default function App() {
       return (
         <CharacterGallery
           unlockedCharacters={saveData.unlockedCharacters}
+          characterLevels={saveData.characterLevels}
           onBack={() => setScreen('menu')}
           onGoToShop={() => setScreen('shop')}
         />
@@ -542,11 +565,13 @@ export default function App() {
         <ShopScreen
           coins={saveData.coins}
           unlockedCharacters={saveData.unlockedCharacters}
+          characterLevels={saveData.characterLevels}
           unlockedAccessories={saveData.unlockedAccessories}
           accessoryLevels={saveData.accessoryLevels}
           equippedP1={saveData.equippedP1Accessories}
           equippedP2={saveData.equippedP2Accessories}
           onBuyCharacter={handleBuyCharacter}
+          onUpgradeCharacter={handleUpgradeCharacter}
           onBuyAccessory={handleBuyAccessory}
           onUpgradeAccessory={handleUpgradeAccessory}
           onToggleEquipAccessory={handleToggleEquipAccessory}

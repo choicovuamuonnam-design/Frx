@@ -1,4 +1,4 @@
-import { AccessoryDef, AchievementDef } from './types';
+import { AccessoryDef, AchievementDef, CharacterDef } from './types';
 
 export const ACCESSORIES: AccessoryDef[] = [
   {
@@ -182,30 +182,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     reward: 220,
   },
   {
-    id: 'ach_survival_5',
-    title: 'Sống Sót Khắc Nghiệt',
-    description: 'Đạt ít nhất Wave 5 trong chế độ Survival (Normal trở lên).',
-    reward: 140,
-  },
-  {
-    id: 'ach_survival_10',
-    title: 'Bất Tử Đấu Trường',
-    description: 'Đạt ít nhất Wave 10 trong chế độ Survival (Hard trở lên).',
-    reward: 300,
-  },
-  {
-    id: 'ach_koth_master',
-    title: 'Đế Vương Đỉnh Cao',
-    description: 'Giành 5 chiến thắng ở chế độ King of the Hill (Normal trở lên).',
-    reward: 160,
-  },
-  {
-    id: 'ach_chaos_master',
-    title: 'Chúa Tể Hỗn Loạn',
-    description: 'Giành 5 chiến thắng ở chế độ Random Chaos (Hard trở lên).',
-    reward: 180,
-  },
-  {
     id: 'ach_kills_200',
     title: 'Tử Thần Đấu Trường',
     description: 'Tích lũy 200 mạng hạ gục (Kills) khi đấu với Bot (Normal trở lên).',
@@ -260,4 +236,28 @@ export function formatAccessoryBonuses(acc: AccessoryDef, level: number): string
 
 export function getAccessoryById(id: string): AccessoryDef | undefined {
   return ACCESSORIES.find((a) => a.id === id);
+}
+
+export const MAX_CHARACTER_LEVEL = 3;
+
+export function getCharacterUpgradeCost(char: CharacterDef, currentLevel: number): number {
+  const lvl = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.floor(currentLevel)));
+  const basePrice = char.price > 0 ? char.price : 360;
+  return lvl <= 1 ? Math.round(basePrice * 0.55) : Math.round(basePrice * 0.95);
+}
+
+export function getCharacterLevelScale(level: number): {
+  hpMult: number;
+  dmgMult: number;
+  defMult: number;
+  spdMult: number;
+} {
+  const lvl = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.floor(level || 1)));
+  if (lvl === 2) {
+    return { hpMult: 1.12, dmgMult: 1.12, defMult: 1.06, spdMult: 1.04 };
+  }
+  if (lvl >= 3) {
+    return { hpMult: 1.25, dmgMult: 1.25, defMult: 1.12, spdMult: 1.08 };
+  }
+  return { hpMult: 1, dmgMult: 1, defMult: 1, spdMult: 1 };
 }

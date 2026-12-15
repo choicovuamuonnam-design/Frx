@@ -53,14 +53,6 @@ export class GameRenderer {
     screenFlashColor: string,
     quality: GraphicsQuality,
     p2Tag = 'P2',
-    kothZone: {
-      x: number;
-      y: number;
-      radius: number;
-      owner: -1 | 0 | 1;
-      contested: boolean;
-      progress: [number, number];
-    } | null = null,
     platformBrokenTimers: number[] = [],
     vineStates: { angle: number; angularVel?: number }[] = [],
     rageCutin: RageCutinState | null = null
@@ -211,10 +203,6 @@ export class GameRenderer {
     this.drawWorldStage(ctx, map, time, platformBrokenTimers, isPotato);
     if (map.vines && map.vines.length > 0) {
       this.drawVines(ctx, map, time, vineStates);
-    }
-
-    if (kothZone) {
-      this.drawKothZone(ctx, kothZone, time);
     }
 
     // 5. Blood Stains on Ground & Platforms (skipped in potato mode)
@@ -625,82 +613,6 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
     }
-    ctx.restore();
-  }
-
-  private drawKothZone(
-    ctx: CanvasRenderingContext2D,
-    zone: {
-      x: number;
-      y: number;
-      radius: number;
-      owner: -1 | 0 | 1;
-      contested: boolean;
-      progress: [number, number];
-    },
-    time: number
-  ): void {
-    ctx.save();
-    const color = zone.contested
-      ? '#FACC15'
-      : zone.owner === 0
-        ? '#EF4444'
-        : zone.owner === 1
-          ? '#3B82F6'
-          : '#F59E0B';
-    const pulse = 0.85 + Math.sin(time * 5) * 0.15;
-
-    // Vertical beacon light beam
-    const beamGrad = ctx.createLinearGradient(zone.x, zone.y - 260, zone.x, zone.y);
-    beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
-    beamGrad.addColorStop(
-      1,
-      zone.owner === 0
-        ? 'rgba(239, 68, 68, 0.22)'
-        : zone.owner === 1
-          ? 'rgba(59, 130, 246, 0.22)'
-          : 'rgba(250, 204, 21, 0.20)'
-    );
-    ctx.fillStyle = beamGrad;
-    ctx.fillRect(zone.x - zone.radius, zone.y - 260, zone.radius * 2, 260);
-
-    // Zone floor boundary markers
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(zone.x, zone.y, zone.radius, 14, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Floating Crown glyph above zone center
-    const cy = zone.y - 175 + Math.sin(time * 3.5) * 7;
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.85 * pulse;
-    ctx.beginPath();
-    ctx.moveTo(zone.x - 16, cy + 8);
-    ctx.lineTo(zone.x - 18, cy - 8);
-    ctx.lineTo(zone.x - 7, cy + 1);
-    ctx.lineTo(zone.x, cy - 12);
-    ctx.lineTo(zone.x + 7, cy + 1);
-    ctx.lineTo(zone.x + 18, cy - 8);
-    ctx.lineTo(zone.x + 16, cy + 8);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.globalAlpha = 1;
-    ctx.font = '800 13px "Barlow Condensed", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(
-      zone.contested
-        ? 'CONTESTED'
-        : zone.owner === 0
-          ? 'P1 HILL'
-          : zone.owner === 1
-            ? 'P2/BOT HILL'
-            : 'KING ZONE',
-      zone.x,
-      cy + 24
-    );
     ctx.restore();
   }
 
@@ -1448,6 +1360,21 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(4, 0, pr.radius * 0.55, -Math.PI * 0.4, Math.PI * 0.4);
       ctx.stroke();
+    } else if (pr.kind === 'shockwave') {
+      // Sweeping ground slam shockwave crescent
+      const dir = pr.vx >= 0 ? 1 : -1;
+      ctx.scale(dir, 1);
+      ctx.fillStyle = pr.color;
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.moveTo(-pr.radius * 0.9, 12);
+      ctx.quadraticCurveTo(pr.radius * 0.25, -pr.radius * 1.1, pr.radius * 0.95, 12);
+      ctx.quadraticCurveTo(pr.radius * 0.1, -pr.radius * 0.25, -pr.radius * 0.9, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#FEF3C7';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
     } else {
       ctx.fillStyle = pr.color;
       ctx.beginPath();
@@ -1515,7 +1442,7 @@ export class GameRenderer {
 
     // Bò Chiến Binh Milk Charge Glow
     if (f.milkCharge > 0) {
-      const ratio = Math.min(1, f.milkCharge / 5);
+      const ratio = Math.min(1, f.milkCharge / 3);
       ctx.strokeStyle = ratio >= 1 ? '#38BDF8' : '#F8FAFC';
       ctx.lineWidth = 3 + ratio * 4;
       ctx.beginPath();
@@ -2128,40 +2055,109 @@ export class GameRenderer {
       }
 
       case 'glacius': {
-        drawLegs('#0E7490', '#BAE6FD');
-        drawTorso(34, 38, '#06B6D4');
-        drawHead(15, '#E0F2FE', -3);
-        // Ice crystal crown
-        ctx.fillStyle = '#38BDF8';
+        // Uraume (JJK): White/crimson monk kimono, silver-white bob hair with crimson undercut & floating frost crystals
+        drawLegs('#1E1B4B', '#F8FAFC');
+        // Flowing kimono haori skirt
+        ctx.fillStyle = '#F8FAFC';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(-10, -78 + bob);
-        ctx.lineTo(0, -96 + bob);
-        ctx.lineTo(10, -78 + bob);
+        ctx.moveTo(-17, -28 + bob);
+        ctx.lineTo(17, -28 + bob);
+        ctx.lineTo(20, -10 + bob);
+        ctx.lineTo(-20, -10 + bob);
+        ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#0284C7';
-        ctx.fillRect(2, -74 + bob, 10, 4);
-        drawArm('#06B6D4', '#BAE6FD');
+        ctx.stroke();
+
+        drawTorso(34, 38, '#F8FAFC');
+        // Crimson inner collar & dark purple-plum obi sash
+        ctx.fillStyle = '#881337';
+        ctx.beginPath();
+        ctx.moveTo(-6, -63 + bob);
+        ctx.lineTo(2, -46 + bob);
+        ctx.lineTo(8, -63 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#4C1D95';
+        ctx.fillRect(-17, -36 + bob, 34, 8);
+
+        drawHead(15, '#FDECE2', -3);
+        // White-silver bob hair + dark crimson undercut streak
+        ctx.fillStyle = '#F1F5F9';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, -73 + bob, 16, Math.PI * 0.9, Math.PI * 2.08);
+        ctx.lineTo(14, -62 + bob);
+        ctx.lineTo(-16, -60 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#9F1239';
+        ctx.fillRect(-14, -70 + bob, 9, 10);
+        // Calm icy eyes
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(5, -72 + bob, 5, 3);
+        drawArm('#F8FAFC', '#E0F2FE');
+        // Orbiting frost shard
+        ctx.fillStyle = '#7DD3FC';
+        ctx.beginPath();
+        ctx.moveTo(26 + armPunch, -62 + bob + Math.sin(t * 6) * 3);
+        ctx.lineTo(31 + armPunch, -52 + bob + Math.sin(t * 6) * 3);
+        ctx.lineTo(26 + armPunch, -42 + bob + Math.sin(t * 6) * 3);
+        ctx.lineTo(21 + armPunch, -52 + bob + Math.sin(t * 6) * 3);
+        ctx.closePath();
+        ctx.fill();
         break;
       }
 
       case 'volt': {
-        drawLegs('#1E293B', '#FACC15');
+        // Kashimo (JJK): Dark sleeveless JJK tunic, teal sash, spiky cyan hair with twin buns & Nyoi staff
+        drawLegs('#0F172A', '#E2E8F0');
         drawTorso(30, 35, '#1E293B');
-        // Lightning bolt chest emblem
-        ctx.fillStyle = '#FACC15';
+        // High collar & teal waist sash
+        ctx.fillStyle = '#2DD4BF';
+        ctx.fillRect(-15, -34 + bob, 30, 7);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(-11, -64 + bob, 22, 6);
+
+        drawHead(14, '#FDE6D8', -3);
+        // Cyan spiky hair & twin top buns
+        ctx.fillStyle = '#22D3EE';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(4, -56 + bob);
-        ctx.lineTo(-2, -46 + bob);
-        ctx.lineTo(4, -46 + bob);
-        ctx.lineTo(-2, -34 + bob);
-        ctx.lineTo(8, -48 + bob);
-        ctx.lineTo(2, -48 + bob);
+        ctx.arc(-9, -86 + bob, 6.5, 0, Math.PI * 2);
+        ctx.arc(7, -86 + bob, 6.5, 0, Math.PI * 2);
         ctx.fill();
-        drawHead(15, '#FACC15', -3);
-        // Visor
-        ctx.fillStyle = '#38BDF8';
-        ctx.fillRect(2, -75 + bob, 12, 5);
-        drawArm('#1E293B', '#FDE047');
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-15, -73 + bob);
+        ctx.lineTo(-10, -88 + bob);
+        ctx.lineTo(0, -81 + bob);
+        ctx.lineTo(10, -88 + bob);
+        ctx.lineTo(15, -73 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Cyan eyes & fierce brow
+        ctx.fillStyle = '#06B6D4';
+        ctx.fillRect(4, -72 + bob, 6, 3.5);
+
+        drawArm('#FDE6D8', '#22D3EE');
+        // Nyoi metallic staff crackling with electricity
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(16 + armPunch * 0.7, -22 + bob);
+        ctx.lineTo(26 + armPunch * 0.7, -82 + bob);
+        ctx.stroke();
+        ctx.strokeStyle = isRage ? '#FDE047' : '#38BDF8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(26 + armPunch * 0.7, -82 + bob, 5 + Math.sin(t * 18) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
         break;
       }
 
@@ -2227,45 +2223,106 @@ export class GameRenderer {
       }
 
       case 'boomer': {
-        drawLegs('#292524', '#EA580C');
-        drawTorso(34, 36, '#EA580C');
-        // Bomb backpack
-        ctx.fillStyle = '#1C1917';
+        // Kim Jong Un: Dark Mao suit, round face, swept-back black undercut hair & red lapel pin
+        drawLegs('#0F172A', '#09090B');
+        drawTorso(38, 37, '#1E293B');
+        // Mao jacket buttons & red lapel badge
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(0, -56 + bob, 3, 24);
+        ctx.fillStyle = '#DC2626';
         ctx.beginPath();
-        ctx.arc(-18, -48 + bob, 10, 0, Math.PI * 2);
+        ctx.arc(-8, -53 + bob, 3, 0, Math.PI * 2);
         ctx.fill();
-        drawHead(15, '#FDBA74', -3);
-        // Goggles
-        ctx.fillStyle = '#FACC15';
-        ctx.fillRect(0, -76 + bob, 14, 7);
-        drawArm('#EA580C', '#1C1917');
+
+        drawHead(16.5, '#FDBA74', -3);
+        // Swept-back jet-black undercut hair
+        ctx.fillStyle = '#09090B';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-14, -76 + bob);
+        ctx.lineTo(-15, -90 + bob);
+        ctx.lineTo(4, -92 + bob);
+        ctx.lineTo(13, -83 + bob);
+        ctx.lineTo(-4, -77 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Eyes & brows
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(4, -73 + bob, 6, 2.5);
+        ctx.fillRect(5, -70 + bob, 4, 2);
+
+        drawArm('#1E293B', '#FDBA74');
+        // Red nuclear detonator / mini warhead in hand
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.arc(24 + armPunch, -56 + bob, 5, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 
       case 'chronos': {
-        // Floating Clock Gear behind back
-        ctx.save();
-        ctx.translate(-8, -56 + bob);
-        ctx.rotate(t * 1.5);
-        ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 3;
+        // Dr. Strange: Red Cloak of Levitation with tall collar, navy tunic, Eye of Agamotto & Eldritch mandala
+        // Cloak of Levitation billowing behind
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.moveTo(-12, -64 + bob);
+        ctx.lineTo(-27, -14 + bob + Math.sin(t * 5) * 3);
+        ctx.lineTo(-6, -20 + bob);
+        ctx.lineTo(2, -62 + bob);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
+        // Tall pointed gold-trimmed collar
+        ctx.fillStyle = '#B91C1C';
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(0, -14);
-        ctx.moveTo(0, 0);
-        ctx.lineTo(10, 4);
+        ctx.moveTo(-16, -60 + bob);
+        ctx.lineTo(-20, -78 + bob);
+        ctx.lineTo(-6, -64 + bob);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
-        ctx.restore();
 
-        drawLegs('#0F172A', '#14B8A6');
-        drawTorso(30, 36, '#0F766E');
-        drawHead(14, '#14B8A6', -3);
-        ctx.fillStyle = '#FDE047';
-        ctx.fillRect(3, -73 + bob, 9, 4);
-        drawArm('#0F766E', '#FDE047');
+        drawLegs('#0F172A', '#1E293B');
+        drawTorso(30, 36, '#1E3A8A');
+        // Sorcerer sash & golden Eye of Agamotto amulet
+        ctx.fillStyle = '#92400E';
+        ctx.fillRect(-15, -34 + bob, 30, 6);
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(2, -52 + bob, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#22C55E';
+        ctx.beginPath();
+        ctx.arc(2, -52 + bob, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawHead(14, '#FDBA74', -3);
+        // Dark hair with silver temples & neat goatee
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.arc(0, -75 + bob, 14, Math.PI, 0);
+        ctx.fill();
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(-13, -76 + bob, 5, 6);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(4, -61 + bob, 6, 4);
+
+        drawArm('#1E3A8A', '#FDBA74');
+        // Spinning Eldritch mandala near hand
+        ctx.save();
+        ctx.translate(28 + armPunch, -50 + bob);
+        ctx.rotate(t * 3.5);
+        ctx.strokeStyle = isRage ? '#2DD4BF' : '#F59E0B';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeRect(-7, -7, 14, 14);
+        ctx.restore();
         break;
       }
 
@@ -3189,7 +3246,7 @@ export class GameRenderer {
       }
 
       case 'glacius': {
-        // Giant 6-point Glacial Snowflake Locking In
+        // Uraume Frost Calm: Crystalline ice lotus & jagged freezing lances
         ctx.save();
         ctx.rotate(p * 1.4);
         ctx.strokeStyle = '#BAE6FD';
@@ -3205,18 +3262,23 @@ export class GameRenderer {
           ctx.lineTo(x2, y2);
           ctx.stroke();
         }
+        ctx.strokeStyle = '#9F1239';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 32, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.restore();
         break;
       }
 
       case 'volt': {
-        // High-Voltage Overload Lightning Bolt + Crackling Ring
-        ctx.strokeStyle = '#FDE047';
+        // Kashimo Mythical Beast Amber: Cyan-gold dual lightning halo
+        ctx.strokeStyle = '#22D3EE';
         ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.arc(0, 0, 74, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = '#FEF08A';
+        ctx.fillStyle = '#67E8F9';
         ctx.beginPath();
         ctx.moveTo(14, -76);
         ctx.lineTo(-26, 6);
@@ -3304,50 +3366,47 @@ export class GameRenderer {
       }
 
       case 'boomer': {
-        // Nuclear Hazard Symbol + Expanding Mushroom Shockwave
-        ctx.fillStyle = '#FACC15';
+        // Kim Jong Un Red Alert Strategic Missile Lock & Shockwave
+        ctx.strokeStyle = '#EF4444';
+        ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.arc(0, 0, 74, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#0F172A';
-        for (let i = 0; i < 3; i++) {
-          const a = (i * Math.PI * 2) / 3 + p * 3;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.arc(0, 0, 62, a, a + 1.05);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.fillStyle = '#EF4444';
+        ctx.stroke();
+        ctx.fillStyle = '#DC2626';
         ctx.beginPath();
-        ctx.arc(0, 0, 18, 0, Math.PI * 2);
+        ctx.moveTo(0, -76);
+        ctx.lineTo(22, -16);
+        ctx.lineTo(14, 52);
+        ctx.lineTo(-14, 52);
+        ctx.lineTo(-22, -16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
         ctx.fill();
         break;
       }
 
       case 'chronos': {
-        // Giant Ornate Clock Dial Rewinding & Freezing Time
-        ctx.strokeStyle = '#2DD4BF';
-        ctx.lineWidth = 6;
+        // Dr. Strange Rotating Eldritch Mandala & Eye of Agamotto
+        ctx.save();
+        ctx.rotate(p * 2.2);
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.arc(0, 0, 78, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.strokeStyle = '#FDE047';
+        ctx.strokeStyle = '#FEF08A';
         ctx.lineWidth = 3;
+        ctx.strokeRect(-48, -48, 96, 96);
+        ctx.rotate(Math.PI / 4);
+        ctx.strokeRect(-48, -48, 96, 96);
+        ctx.restore();
+        ctx.fillStyle = '#22C55E';
         ctx.beginPath();
-        ctx.arc(0, 0, 64, 0, Math.PI * 2);
-        ctx.stroke();
-        // Fast reverse hands then lock
-        const handAng = p < 0.65 ? -p * 14 : -0.65 * 14;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(handAng) * 52, Math.sin(handAng) * 52);
-        ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(handAng * 0.4) * 34, Math.sin(handAng * 0.4) * 34);
-        ctx.stroke();
+        ctx.arc(0, 0, 16, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 

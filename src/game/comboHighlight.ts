@@ -345,6 +345,7 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     shadowExecTimer: 0,
     shadowExecCastId: 0,
     milkCharge: nf.milkCharge,
+    boBeamLockTimer: 0,
     activeBeam: nf.activeBeam
       ? {
           timer: nf.activeBeam.timer,
@@ -391,9 +392,13 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     wallCooldown: 0,
     xiBeoFoodTimer: 0,
     xiBeoSlamActive: false,
+    xiBeoSlamHitAny: false,
     xiBeoBlinkTimer: 0,
     xiBeoBlinkRemaining: 0,
     xiBeoBlinkCastId: 0,
+    baocSlamActive: false,
+    baocSlamCastId: 0,
+    baocSlamHitAny: false,
     roundsWon: nf.roundsWon,
     damageDealt: nf.damageDealt,
     maxCombo: nf.maxCombo,

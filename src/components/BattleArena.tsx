@@ -106,11 +106,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     if (!canvas) return;
 
     const resize = () => {
-      canvas.width = Math.max(320, window.innerWidth);
-      canvas.height = Math.max(240, window.innerHeight);
+      const vw = window.visualViewport?.width || window.innerWidth;
+      const vh = window.visualViewport?.height || window.innerHeight;
+      canvas.width = Math.max(320, Math.round(vw));
+      canvas.height = Math.max(240, Math.round(vh));
     };
     resize();
     window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', resize);
+    window.visualViewport?.addEventListener('resize', resize);
 
     setPaused(false);
     setMatchResult(null);
@@ -255,6 +259,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       if (inputTimer) clearInterval(inputTimer);
       for (const u of unsubs) u();
       window.removeEventListener('resize', resize);
+      window.removeEventListener('orientationchange', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('keydown', onEsc);
       engine?.destroy();
       engineRef.current = null;
@@ -334,7 +340,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     : null;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0B0D14] select-none touch-none">
+    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#0B0D14] select-none touch-none">
       {/* Main 60FPS HTML5 Canvas */}
       <canvas ref={canvasRef} className="block w-full h-full touch-none" />
 
@@ -342,12 +348,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       {hud && (
         <div
           className={`pointer-events-none fixed inset-x-0 top-0 z-20 mx-auto transition-opacity ${
-            compactHud ? 'p-1.5 sm:p-2.5 max-w-4xl' : 'p-3 md:p-5 max-w-7xl'
+            compactHud
+              ? 'pt-[max(6px,env(safe-area-inset-top))] pl-[max(8px,env(safe-area-inset-left))] pr-[max(8px,env(safe-area-inset-right))] pb-1 sm:p-2.5 max-w-4xl'
+              : 'p-3 md:p-5 max-w-7xl'
           } ${editingTouchLayout ? 'opacity-45' : 'opacity-100'}`}
         >
-          <div className={`grid grid-cols-12 items-start ${compactHud ? 'gap-1.5 sm:gap-2.5' : 'gap-2 md:gap-4'}`}>
+          <div
+            className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start ${
+              compactHud ? 'gap-1.5 sm:gap-2.5' : 'gap-2 md:gap-4'
+            }`}
+          >
             {/* PLAYER 1 BAR */}
-            <div className={`col-span-5 ${compactHud ? 'space-y-0.5 sm:space-y-1' : 'space-y-1.5'}`}>
+            <div className={`${compactHud ? 'space-y-0.5 sm:space-y-1' : 'space-y-1.5'} min-w-0`}>
               <div className={`flex items-center justify-between font-bold ${compactHud ? 'text-[10px] sm:text-xs' : 'text-xs md:text-sm'}`}>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span
@@ -427,7 +439,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
 
               {/* P1 Buffs / Character Specials */}
-              <div className={`flex flex-wrap gap-1 ${compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px] gap-1.5'}`}>
+              <div
+                className={`flex flex-wrap gap-1 ${
+                  compactHud ? 'text-[9px] sm:text-[10px] max-h-[34px] overflow-hidden' : 'text-[11px] gap-1.5'
+                }`}
+              >
                 {hud.p1.buffs.map((b) => (
                   <span
                     key={b.id}
@@ -439,7 +455,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 ))}
                 {hud.p1.milkCharge > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-400 text-sky-200 font-mono-num">
-                    Beam: {Math.round((hud.p1.milkCharge / 5) * 100)}%
+                    Beam: {Math.round((hud.p1.milkCharge / 3) * 100)}%
                   </span>
                 )}
                 {hud.p1.copiedSkillName && (
@@ -496,18 +512,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
 
             {/* CENTER SCOREBOARD, TIMER & WEATHER */}
-            <div className="col-span-2 flex flex-col items-center gap-0.5 sm:gap-1">
+            <div className="flex flex-col items-center gap-0.5 sm:gap-1 shrink-0">
               <div
                 className={`bg-[#141824]/95 border-slate-700 rounded-lg text-center shadow-lg ${
                   compactHud
-                    ? 'border px-2 py-0.5 min-w-[60px] sm:min-w-[74px]'
+                    ? 'border px-2 py-0.5 min-w-[58px] sm:min-w-[74px]'
                     : 'border-2 px-3 py-1.5 min-w-[92px]'
                 }`}
               >
                 <div className={`uppercase tracking-wider text-slate-400 ${compactHud ? 'text-[8px] sm:text-[9px]' : 'text-[10px]'}`}>
-                  {hud.mode === 'survival'
-                    ? `Wave ${hud.survivalWave || 1}`
-                    : `R${hud.currentRound}/${hud.totalRounds}`}
+                  R{hud.currentRound}/{hud.totalRounds}
                 </div>
                 <div
                   className={`font-mono-num font-extrabold text-white leading-none my-0.5 ${
@@ -559,61 +573,49 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   KHÁN GIẢ LIVE
                 </div>
               )}
-              {hud.kothProgress && (
-                <div className="px-1.5 py-0.5 rounded bg-slate-950/90 border border-amber-500/60 text-[9px] sm:text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1">
-                  <span className="text-red-400">{Math.round(hud.kothProgress[0])}%</span>
-                  <span className="text-amber-300">
-                    {hud.kothContested ? 'TRANH CHẤP' : 'HILL'}
-                  </span>
-                  <span className="text-blue-400">{Math.round(hud.kothProgress[1])}%</span>
-                </div>
-              )}
               {hud.mode === 'boss' && (
                 <div className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/70 text-[9px] sm:text-[10px] font-bold text-orange-200 whitespace-nowrap">
                   BOSS · x2 HP/DMG
                 </div>
               )}
-              {hud.chaosModifierName && (
-                <div className="px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-400/70 text-[9px] sm:text-[10px] font-bold text-purple-200 whitespace-nowrap">
-                  {hud.chaosModifierName}
-                </div>
-              )}
               <div className="pointer-events-auto flex items-center gap-1 mt-0.5">
                 <button
                   onClick={togglePause}
-                  className={`rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-300 ${
-                    compactHud ? 'p-1' : 'p-1.5'
+                  className={`rounded bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center ${
+                    compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
                   }`}
                   title="Tạm dừng (ESC)"
                 >
-                  <Pause className={compactHud ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+                  <Pause className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
                 </button>
                 <button
                   onClick={() => setShowTouchControls((prev) => !prev)}
-                  className={`rounded border transition-colors ${compactHud ? 'p-1' : 'p-1.5'} ${
+                  className={`rounded border transition-colors flex items-center justify-center ${
+                    compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                  } ${
                     showTouchControls
                       ? 'bg-sky-500/25 border-sky-400 text-sky-300'
-                      : 'bg-slate-900/80 hover:bg-slate-800 border-slate-700 text-slate-400'
+                      : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-400'
                   }`}
                   title="Bật/Tắt nút bấm Mobile"
                 >
-                  <Gamepad2 className={compactHud ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+                  <Gamepad2 className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
                 </button>
                 {showTouchControls && !editingTouchLayout && (
                   <button
                     onClick={openTouchEditor}
-                    className={`rounded border bg-slate-900/80 hover:bg-slate-800 border-amber-500/60 text-amber-300 transition-colors ${
-                      compactHud ? 'p-1' : 'p-1.5'
+                    className={`rounded border bg-slate-900/85 hover:bg-slate-800 border-amber-500/60 text-amber-300 transition-colors flex items-center justify-center ${
+                      compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
                     }`}
                     title="Tùy chỉnh vị trí & kích cỡ nút bấm"
                   >
-                    <SlidersHorizontal className={compactHud ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+                    <SlidersHorizontal className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
                   </button>
                 )}
                 {showTouchControls && config.mode === 'local_1v1' && (
                   <button
                     onClick={() => setTouchPlayer((p) => (p === 0 ? 1 : 0))}
-                    className={`px-1.5 py-0.5 rounded border text-[9px] sm:text-[10px] font-bold ${
+                    className={`px-2 h-7 sm:h-8 rounded border text-[10px] font-bold ${
                       touchPlayer === 0
                         ? 'bg-red-600/30 border-red-400 text-red-200'
                         : 'bg-blue-600/30 border-blue-400 text-blue-200'
@@ -626,7 +628,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
 
             {/* PLAYER 2 BAR */}
-            <div className={`col-span-5 ${compactHud ? 'space-y-0.5 sm:space-y-1' : 'space-y-1.5'}`}>
+            <div className={`${compactHud ? 'space-y-0.5 sm:space-y-1' : 'space-y-1.5'} min-w-0`}>
               <div className={`flex items-center justify-between font-bold ${compactHud ? 'text-[10px] sm:text-xs' : 'text-xs md:text-sm'}`}>
                 <span className="font-mono-num text-white shrink-0 mr-1">
                   {hud.p2.hp}/{hud.p2.maxHp}
@@ -711,7 +713,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
 
               {/* P2 Buffs */}
-              <div className={`flex flex-wrap justify-end gap-1 ${compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px] gap-1.5'}`}>
+              <div
+                className={`flex flex-wrap justify-end gap-1 ${
+                  compactHud ? 'text-[9px] sm:text-[10px] max-h-[34px] overflow-hidden' : 'text-[11px] gap-1.5'
+                }`}
+              >
                 {hud.p2.buffs.map((b) => (
                   <span
                     key={b.id}
@@ -721,6 +727,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     {b.name} {b.remaining.toFixed(1)}s
                   </span>
                 ))}
+                {hud.p2.milkCharge > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-400 text-sky-200 font-mono-num">
+                    Beam: {Math.round((hud.p2.milkCharge / 3) * 100)}%
+                  </span>
+                )}
                 {hud.p2.copiedSkillName && (
                   <span className="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
                     Copied: {hud.p2.copiedSkillName}
@@ -807,8 +818,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
       {/* Center Round / KO Banner */}
       {hud?.roundBanner && (
-        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
-          <div className="font-display text-7xl md:text-9xl font-extrabold italic uppercase tracking-wider text-amber-400 drop-shadow-[0_6px_24px_rgba(0,0,0,0.9)]">
+        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center px-4">
+          <div className="font-display text-5xl sm:text-7xl md:text-9xl font-extrabold italic uppercase tracking-wider text-amber-400 drop-shadow-[0_6px_24px_rgba(0,0,0,0.9)] text-center">
             {hud.roundBanner}
           </div>
         </div>
@@ -978,22 +989,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
       {/* Pause Modal */}
       {paused && !matchResult && (
-        <div className="fixed inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
-          <div className="bg-[#141824] border border-slate-700 rounded-xl p-6 w-full max-w-sm space-y-4 text-center">
-            <h2 className="font-display text-4xl font-extrabold uppercase text-white">
+        <div className="fixed inset-0 z-30 bg-black/75 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#141824] border border-slate-700 rounded-xl p-5 sm:p-6 w-full max-w-sm max-h-[92dvh] overflow-y-auto space-y-4 text-center">
+            <h2 className="font-display text-3xl sm:text-4xl font-extrabold uppercase text-white">
               {isOnline ? 'Online Match' : 'Paused'}
             </h2>
             <div className="space-y-2.5">
               <button
                 onClick={togglePause}
-                className="w-full py-3 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-lg flex items-center justify-center gap-2"
+                className="w-full py-3 min-h-[44px] bg-red-600 hover:bg-red-500 text-white font-semibold rounded-lg flex items-center justify-center gap-2"
               >
                 <Play className="w-4 h-4" />
                 Tiếp tục trận đấu
               </button>
               <button
                 onClick={openTouchEditor}
-                className="w-full py-3 bg-sky-600/25 hover:bg-sky-600/35 border border-sky-500/50 text-sky-200 font-semibold rounded-lg flex items-center justify-center gap-2"
+                className="w-full py-3 min-h-[44px] bg-sky-600/25 hover:bg-sky-600/35 border border-sky-500/50 text-sky-200 font-semibold rounded-lg flex items-center justify-center gap-2"
               >
                 <SlidersHorizontal className="w-4 h-4" />
                 Chỉnh nút Mobile (Joystick / Vị trí)
@@ -1004,7 +1015,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     soundEngine.playSfx('click');
                     setRematchCounter((c) => c + 1);
                   }}
-                  className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg flex items-center justify-center gap-2"
+                  className="w-full py-3 min-h-[44px] bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg flex items-center justify-center gap-2"
                 >
                   <RotateCcw className="w-4 h-4" />
                   Đấu lại từ đầu
@@ -1019,7 +1030,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     onExitMenu();
                   }
                 }}
-                className="w-full py-3 bg-[#0F131F] hover:bg-slate-800 border border-slate-700 text-slate-300 font-semibold rounded-lg flex items-center justify-center gap-2"
+                className="w-full py-3 min-h-[44px] bg-[#0F131F] hover:bg-slate-800 border border-slate-700 text-slate-300 font-semibold rounded-lg flex items-center justify-center gap-2"
               >
                 <Home className="w-4 h-4" />
                 {isOnline ? (isOnlineHost ? 'Đóng phòng & Thoát' : 'Rời phòng đấu') : 'Thoát về Menu'}
@@ -1031,14 +1042,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
       {/* Post-Match Victory / Defeat Summary Modal */}
       {matchResult && (
-        <div className="fixed inset-0 z-30 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#141824] border border-slate-700 rounded-2xl p-6 md:p-8 w-full max-w-2xl space-y-6">
+        <div className="fixed inset-0 z-30 bg-black/80 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#141824] border border-slate-700 rounded-2xl p-4 sm:p-6 md:p-8 w-full max-w-2xl max-h-[92dvh] overflow-y-auto space-y-4 sm:space-y-6">
             <div className="text-center space-y-1">
               <div className="text-xs uppercase tracking-widest text-slate-400">
                 Match Completed · {matchResult.durationSeconds}s
               </div>
               <h2
-                className={`font-display text-5xl md:text-6xl font-extrabold italic uppercase ${
+                className={`font-display text-4xl sm:text-5xl md:text-6xl font-extrabold italic uppercase ${
                   isOnlineSpectator
                     ? 'text-amber-400'
                     : (matchResult.winnerTeam ?? (matchResult.winner === 'p1' ? 0 : matchResult.winner === 'p2' ? 1 : 'draw')) === localTeam
@@ -1048,36 +1059,32 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                         : 'text-red-400'
                 }`}
               >
-                {matchResult.mode === 'survival'
-                  ? `WAVE ${matchResult.survivalWave || 1}`
-                  : isOnlineSpectator
-                    ? matchResult.winner === 'p1'
-                      ? `${onlineNames?.hostName || 'PLAYER 1'} WINS!`
-                      : matchResult.winner === 'p2'
-                        ? `${onlineNames?.guestName || 'PLAYER 2'} WINS!`
-                        : 'DRAW!'
-                    : isOnline
-                      ? (matchResult.winnerTeam ?? (matchResult.winner === 'p1' ? 0 : matchResult.winner === 'p2' ? 1 : 'draw')) === localTeam
+                {isOnlineSpectator
+                  ? matchResult.winner === 'p1'
+                    ? `${onlineNames?.hostName || 'PLAYER 1'} WINS!`
+                    : matchResult.winner === 'p2'
+                      ? `${onlineNames?.guestName || 'PLAYER 2'} WINS!`
+                      : 'DRAW!'
+                  : isOnline
+                    ? (matchResult.winnerTeam ?? (matchResult.winner === 'p1' ? 0 : matchResult.winner === 'p2' ? 1 : 'draw')) === localTeam
+                      ? 'VICTORY!'
+                      : (matchResult.winner === 'draw' || matchResult.winnerTeam === 'draw')
+                        ? 'DRAW!'
+                        : 'DEFEAT!'
+                    : matchResult.mode !== 'local_1v1'
+                      ? matchResult.winner === 'p1'
                         ? 'VICTORY!'
-                        : (matchResult.winner === 'draw' || matchResult.winnerTeam === 'draw')
-                          ? 'DRAW!'
-                          : 'DEFEAT!'
-                      : matchResult.mode !== 'local_1v1'
-                        ? matchResult.winner === 'p1'
-                          ? 'VICTORY!'
-                          : matchResult.winner === 'p2'
-                            ? 'DEFEAT!'
-                            : 'DRAW!'
-                        : matchResult.winner === 'p1'
-                          ? 'PLAYER 1 WINS!'
-                          : matchResult.winner === 'p2'
-                            ? 'PLAYER 2 WINS!'
-                            : 'DRAW!'}
+                        : matchResult.winner === 'p2'
+                          ? 'DEFEAT!'
+                          : 'DRAW!'
+                      : matchResult.winner === 'p1'
+                        ? 'PLAYER 1 WINS!'
+                        : matchResult.winner === 'p2'
+                          ? 'PLAYER 2 WINS!'
+                          : 'DRAW!'}
               </h2>
               <div className="font-mono-num text-sm text-slate-300">
-                {matchResult.mode === 'survival'
-                  ? `Số mạng hạ gục: ${matchResult.p1Stats.kills}`
-                  : `Tỉ số Round: ${matchResult.p1Rounds} — ${matchResult.p2Rounds}`}
+                Tỉ số Round: {matchResult.p1Rounds} — {matchResult.p2Rounds}
               </div>
               {matchResult.teamRedNames && matchResult.teamRedNames.length > 1 && (
                 <div className="text-[11px] text-slate-400">
@@ -1148,7 +1155,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 className="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-display text-xl font-extrabold uppercase rounded-xl flex items-center justify-center gap-2.5 shadow-lg shadow-amber-500/20 transition-all"
               >
                 <Film className="w-5 h-5" />
-                Xem Video Best Combo ({matchResult.highlights[0].peakHits} Hits · {matchResult.highlights[0].totalDamage} DMG)
+                Xem Trực Tiếp Best Combo ({matchResult.highlights[0].peakHits} Hits · {matchResult.highlights[0].totalDamage} DMG)
               </button>
             )}
 

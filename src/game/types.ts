@@ -2,10 +2,6 @@ export type GameMode =
   | 'vs_bot'
   | 'boss'
   | 'local_1v1'
-  | 'koth'
-  | 'survival'
-  | 'random_chaos'
-  | 'sudden_death'
   | 'online_host'
   | 'online_guest'
   | 'online_spectator';
@@ -139,7 +135,7 @@ export interface SkillDef {
   rageDescription: string;
   rageName?: string;
   color: string;
-  isHoldable?: boolean; // e.g., Bò Chiến Binh hold X for 5s
+  isHoldable?: boolean; // e.g., Bò Chiến Binh hold X for 3s
 }
 
 export interface CharacterStats {
@@ -211,6 +207,7 @@ export interface TeamFighterConfig {
   name: string;
   team: 0 | 1;
   characterId: string;
+  characterLevel?: number;
   accessories: string[];
   accessoryLevels?: Record<string, number>;
 }
@@ -221,16 +218,19 @@ export interface MatchConfig {
   mapId: string;
   p1CharacterId: string;
   p2CharacterId: string;
+  p1CharacterLevel?: number;
+  p2CharacterLevel?: number;
   p1Accessories: string[];
   p2Accessories: string[];
   accessoryLevels?: Record<string, number>;
+  characterLevels?: Record<string, number>;
   roundTime: number; // 60, 90, 120, 180, or 0 for Unlimited
   totalRounds: number; // 1..15 (customizable)
   weather: WeatherType | 'random';
   dynamicWeather: boolean;
   rageEnabled: boolean;
   weatherEffectsEnabled: boolean;
-  onlineVariant?: 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
+  onlineVariant?: 'standard';
   onlineTeamSize?: OnlineTeamSize;
   teamFighters?: TeamFighterConfig[];
   localPlayerIndex?: number;
@@ -260,11 +260,11 @@ export interface FighterHudSnapshot {
   comboCount: number;
   comboMultiplier: number;
   buffs: BuffInstance[];
-  milkCharge: number; // 0..5 for Bò Chiến Binh
+  milkCharge: number; // 0..3 for Bò Chiến Binh
   copiedSkillName: string | null; // for Mahoraga
   copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
   copyLockedThisRound?: boolean; // for Mahoraga (1 copied skill per round, locked for rest of round after use)
-  skillsLocked?: [boolean, boolean, boolean]; // e.g. Gojo locks all 3 skills during first 5s of Rage
+  skillsLocked?: [boolean, boolean, boolean]; // e.g. Gojo/Bò Chiến Binh skill lock
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   infinityTimer?: number;
@@ -290,11 +290,6 @@ export interface HudSnapshot {
   weatherTransition: number;
   roundBanner: string | null;
   isMatchOver: boolean;
-  kothProgress?: [number, number];
-  kothOwner?: -1 | 0 | 1;
-  kothContested?: boolean;
-  survivalWave?: number;
-  chaosModifierName?: string | null;
 }
 
 export interface MatchResult {
@@ -331,7 +326,6 @@ export interface MatchResult {
   coinsEarned: number;
   coinBreakdown: { label: string; amount: number }[];
   unlockedAchievements: string[];
-  survivalWave?: number;
   p1MinHpPct?: number;
   hadAccessories?: boolean;
   mapId?: string;
@@ -357,14 +351,6 @@ export interface ReplayFrame {
   projectiles: NetProjectileState[];
   zones: NetZoneState[];
   minions: NetMinionState[];
-  kothZone: {
-    x: number;
-    y: number;
-    radius: number;
-    owner: -1 | 0 | 1;
-    contested: boolean;
-    progress: [number, number];
-  } | null;
   brokenPlatforms: number[];
   vineAngles: number[];
   events: NetCombatEvent[];
@@ -405,9 +391,6 @@ export interface PlayerStats {
   totalCrits: number;
   totalCoinsEarned: number;
   unlockedAchievements: string[];
-  bestSurvivalWave: number;
-  kothWins: number;
-  chaosWins: number;
 }
 
 export type MissionFrequency = 'daily' | 'weekly';
@@ -436,6 +419,7 @@ export interface MissionState {
 export interface SaveData {
   coins: number;
   unlockedCharacters: string[];
+  characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
   equippedP1Accessories: string[];
@@ -643,15 +627,6 @@ export interface NetBattleSnapshot {
   projectiles: NetProjectileState[];
   zones: NetZoneState[];
   minions: NetMinionState[];
-  kothZone: {
-    x: number;
-    y: number;
-    radius: number;
-    owner: -1 | 0 | 1;
-    contested: boolean;
-    progress: [number, number];
-  } | null;
-  chaosModifierName: string | null;
   brokenPlatforms?: number[];
   vineAngles?: number[];
   events: NetCombatEvent[];
@@ -668,6 +643,7 @@ export interface OnlineRoomPlayer {
   team: OnlineTeamSlot;
   name: string;
   characterId: string;
+  characterLevel: number;
   accessories: string[];
   accessoryLevels: Record<string, number>;
   ready: boolean;
@@ -676,7 +652,7 @@ export interface OnlineRoomPlayer {
 }
 
 export interface OnlineRoomRules {
-  variant: 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
+  variant: 'standard';
   teamSize: OnlineTeamSize;
   mapId: string;
   roundTime: number;

@@ -138,7 +138,8 @@ export interface FighterEntity {
   rollingTimer: number; // BảoC X
   shadowExecTimer: number; // Ninja V delayed assassination
   shadowExecCastId: number;
-  milkCharge: number; // Bò Chiến Binh X hold (0..5)
+  milkCharge: number; // Bò Chiến Binh X hold (0..3)
+  boBeamLockTimer: number; // Bò Chiến Binh 5s skill lock after firing Beam Sữa
   activeBeam: ActiveBeam | null;
   copiedSkill: { sourceCharId: string; slot: 0 | 1 | 2; name: string } | null;
   skillHitCounts: Record<string, number>;
@@ -173,6 +174,10 @@ export interface FighterEntity {
   wallCooldown: number;
   xiBeoFoodTimer: number;
   xiBeoSlamActive: boolean;
+  xiBeoSlamHitAny: boolean;
+  baocSlamActive: boolean;
+  baocSlamCastId: number;
+  baocSlamHitAny: boolean;
   xiBeoBlinkTimer: number;
   xiBeoBlinkRemaining: number;
   xiBeoBlinkCastId: number;

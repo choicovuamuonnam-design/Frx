@@ -47,6 +47,7 @@ import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 
 interface OnlineLobbyProps {
   unlockedCharacters: string[];
+  characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
   equippedP1: string[];
@@ -58,15 +59,13 @@ interface OnlineLobbyProps {
 
 const VARIANT_LABELS: { id: OnlineRoomRules['variant']; name: string }[] = [
   { id: 'standard', name: 'Đối Kháng Đội' },
-  { id: 'koth', name: 'King of the Hill' },
-  { id: 'random_chaos', name: 'Random Chaos' },
-  { id: 'sudden_death', name: 'Sudden Death' },
 ];
 
 const TEAM_SIZES: OnlineTeamSize[] = [1, 2, 3, 4];
 
 export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   unlockedCharacters,
+  characterLevels,
   unlockedAccessories,
   accessoryLevels,
   equippedP1,
@@ -214,6 +213,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       maxPlayers: Math.max(maxPlayers, teamSize * 2),
       autoRotateWinner,
       characterId: selectedCharId,
+      characterLevel: Math.max(1, characterLevels[selectedCharId] || 1),
       accessories: selectedAccessories,
       accessoryLevels,
       rules: {
@@ -248,6 +248,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       code: clean,
       name: playerName.trim() || 'Chiến Binh',
       characterId: selectedCharId,
+      characterLevel: Math.max(1, characterLevels[selectedCharId] || 1),
       accessories: selectedAccessories,
       accessoryLevels,
     });
@@ -261,7 +262,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     if (!unlockedCharacters.includes(charId)) return;
     soundEngine.playSfx('click');
     setSelectedCharId(charId);
-    onlineClient.updateSelection({ characterId: charId });
+    onlineClient.updateSelection({
+      characterId: charId,
+      characterLevel: Math.max(1, characterLevels[charId] || 1),
+    });
   };
 
   const handleToggleAcc = (accId: string) => {
@@ -308,31 +312,31 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   // 1. Entry View (Create / Public Browser / Join by Code)
   if (!room) {
     return (
-      <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-5 md:p-8 max-w-6xl mx-auto flex flex-col gap-5">
-        <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800">
-          <div className="flex items-center gap-4">
+      <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 p-3.5 sm:p-5 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] max-w-6xl mx-auto flex flex-col gap-4 sm:gap-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-slate-800">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
             <button
               onClick={() => {
                 soundEngine.playSfx('click');
                 onBack();
               }}
-              className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium"
+              className="flex items-center gap-2 px-3.5 sm:px-4 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
               Back
             </button>
-            <div>
-              <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
-                Online Multiplayer Arena
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white truncate">
+                Online Arena
               </h1>
-              <p className="text-xs text-slate-400">
-                Phòng đấu nhiều người · Công khai (Public) hoặc Riêng tư (Private) · Host-Authoritative Sync
+              <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+                Công khai (Public) hoặc Riêng tư (Private) · 1v1–4v4
               </p>
             </div>
           </div>
 
           <div
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+            className={`flex items-center gap-2 px-3 min-h-[38px] rounded-lg border text-xs font-semibold shrink-0 ${
               conn.connected
                 ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
                 : 'bg-amber-950/60 border-amber-500/40 text-amber-300'
@@ -340,8 +344,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           >
             {conn.connected ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
             {conn.connected
-              ? `Server Online${conn.pingMs ? ` (${conn.pingMs}ms)` : ''}`
-              : 'Đang kết nối máy chủ...'}
+              ? `Online${conn.pingMs ? ` (${conn.pingMs}ms)` : ''}`
+              : 'Đang kết nối...'}
           </div>
         </header>
 
@@ -356,14 +360,14 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             }`}
           >
             <span>{notice.text}</span>
-            <button onClick={() => setNotice(null)} className="text-xs opacity-75 hover:opacity-100">
+            <button onClick={() => setNotice(null)} className="text-xs opacity-75 hover:opacity-100 shrink-0 min-h-[32px] px-2">
               Đóng
             </button>
           </div>
         )}
 
-        <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex-1 min-w-[240px] space-y-1.5">
+        <div className="bg-[#141824] border border-slate-800 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex-1 min-w-[200px] space-y-1.5">
             <label className="text-xs uppercase font-bold tracking-wider text-slate-400 block">
               Tên hiển thị của bạn
             </label>
@@ -373,7 +377,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               value={playerName}
               onChange={(e) => persistName(e.target.value)}
               placeholder="Nhập tên chiến binh..."
-              className="w-full max-w-md px-4 py-2 bg-[#0B0D14] border border-slate-700 focus:border-sky-500 rounded-lg text-white text-sm outline-none"
+              className="w-full max-w-md min-h-[42px] px-3.5 py-2 bg-[#0B0D14] border border-slate-700 focus:border-sky-500 rounded-lg text-white text-base sm:text-sm outline-none"
             />
           </div>
           <div className="text-xs text-slate-400">
@@ -381,9 +385,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
           {/* Left: Create Room with Public/Private & Max Players */}
-          <div className="lg:col-span-5 bg-[#141824] border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-5">
+          <div className="lg:col-span-5 bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-4 sm:gap-5">
             <div className="space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400">
@@ -409,7 +413,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   value={roomName}
                   onChange={(e) => setRoomName(e.target.value)}
                   placeholder={`${playerName.trim() || 'Chiến Binh'} · Đấu Trường`}
-                  className="w-full px-3.5 py-2 bg-[#0B0D14] border border-slate-700 focus:border-red-500 rounded-lg text-sm text-white outline-none"
+                  className="w-full min-h-[42px] px-3.5 py-2 bg-[#0B0D14] border border-slate-700 focus:border-red-500 rounded-lg text-base sm:text-sm text-white outline-none"
                 />
               </div>
 
@@ -714,9 +718,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-4 md:p-6 max-w-7xl mx-auto flex flex-col gap-5">
+    <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 p-3.5 sm:p-4 md:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] max-w-7xl mx-auto flex flex-col gap-4 sm:gap-5">
       {/* Room Header */}
-      <header className="bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <header className="bg-[#141824] border border-slate-800 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="pr-2">
             <div className="font-display text-xl font-bold uppercase text-white leading-tight">
@@ -868,9 +872,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               const p = teamRed[0];
               const pChar = getCharacterById(p.characterId);
               return (
-                <div className="flex items-center gap-4">
-                  <div className="w-28 h-32 rounded-lg bg-[#0B0D14] border border-slate-800 flex items-center justify-center shrink-0">
-                    <CanvasCharacterPreview charId={pChar.id} width={110} height={124} />
+                <div className="flex items-center gap-3 sm:gap-4">
+                  <div className="w-20 h-24 sm:w-28 sm:h-32 rounded-lg bg-[#0B0D14] border border-slate-800 flex items-center justify-center shrink-0">
+                    <CanvasCharacterPreview charId={pChar.id} width={88} height={102} />
                   </div>
                   <div className="flex-1 min-w-0 space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -902,7 +906,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       </span>
                     </div>
                     <div className="font-display text-2xl font-bold uppercase text-red-400">
-                      {pChar.name}
+                      {pChar.name} <span className="font-mono-num text-xs text-amber-300">Lv.{p.characterLevel || 1}</span>
                     </div>
                     <div className="text-xs text-slate-400">{pChar.title} · Thắng {p.wins}</div>
                     <div className="flex flex-wrap gap-1.5">
@@ -949,7 +953,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         {p.id === conn.memberId && <span className="text-[10px] text-amber-300">(Bạn)</span>}
                       </div>
                       <div className="font-display text-base font-bold uppercase text-red-400 leading-tight truncate">
-                        {pChar.name}
+                        {pChar.name} · Lv.{p.characterLevel || 1}
                       </div>
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="text-slate-400">Thắng {p.wins}</span>
@@ -1002,9 +1006,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               const p = teamBlue[0];
               const pChar = getCharacterById(p.characterId);
               return (
-                <div className="flex items-center gap-4">
-                  <div className="w-28 h-32 rounded-lg bg-[#0B0D14] border border-slate-800 flex items-center justify-center shrink-0">
-                    <CanvasCharacterPreview charId={pChar.id} width={110} height={124} />
+                <div className="flex items-center gap-3 sm:gap-4">
+                  <div className="w-20 h-24 sm:w-28 sm:h-32 rounded-lg bg-[#0B0D14] border border-slate-800 flex items-center justify-center shrink-0">
+                    <CanvasCharacterPreview charId={pChar.id} width={88} height={102} />
                   </div>
                   <div className="flex-1 min-w-0 space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -1036,7 +1040,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       </span>
                     </div>
                     <div className="font-display text-2xl font-bold uppercase text-blue-400">
-                      {pChar.name}
+                      {pChar.name} <span className="font-mono-num text-xs text-amber-300">Lv.{p.characterLevel || 1}</span>
                     </div>
                     <div className="text-xs text-slate-400">{pChar.title} · Thắng {p.wins}</div>
                     <div className="flex flex-wrap gap-1.5">
@@ -1094,7 +1098,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         {p.id === conn.memberId && <span className="text-[10px] text-amber-300">(Bạn)</span>}
                       </div>
                       <div className="font-display text-base font-bold uppercase text-blue-400 leading-tight truncate">
-                        {pChar.name}
+                        {pChar.name} · Lv.{p.characterLevel || 1}
                       </div>
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="text-slate-400">Thắng {p.wins}</span>
@@ -1271,12 +1275,12 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               placeholder="Nhắn tin trong phòng..."
-              className="flex-1 px-3 py-2 bg-[#0B0D14] border border-slate-700 focus:border-emerald-500 rounded-lg text-xs text-white outline-none"
+              className="flex-1 min-h-[42px] px-3 py-2 bg-[#0B0D14] border border-slate-700 focus:border-emerald-500 rounded-lg text-base sm:text-xs text-white outline-none"
             />
             <button
               type="submit"
               disabled={!chatInput.trim()}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold flex items-center gap-1"
+              className="px-4 min-h-[42px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold flex items-center gap-1 shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
               Gửi
@@ -1329,7 +1333,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-bold text-white truncate">{ch.name}</span>
-                    {!unlocked && <Lock className="w-3 h-3 text-slate-500 shrink-0" />}
+                    {unlocked ? (
+                      <span className="font-mono-num text-[10px] font-bold text-amber-300 shrink-0">
+                        Lv.{Math.max(1, characterLevels[ch.id] || 1)}
+                      </span>
+                    ) : (
+                      <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                    )}
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">{ch.archetype}</div>
                 </button>
@@ -1497,13 +1507,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         updateRule({ totalRounds: Math.max(1, Math.min(15, n)) });
                       }
                     }}
-                    className="w-12 h-7 text-center bg-[#0B0D14] border border-slate-700 rounded text-xs font-mono-num font-bold text-white outline-none disabled:opacity-60"
+                    className="w-12 h-8 text-center bg-[#0B0D14] border border-slate-700 rounded text-base sm:text-xs font-mono-num font-bold text-white outline-none disabled:opacity-60"
                   />
                   <button
                     type="button"
                     disabled={!isHost || room.rules.totalRounds >= 15}
                     onClick={() => updateRule({ totalRounds: Math.min(15, room.rules.totalRounds + 1) })}
-                    className="w-7 h-7 rounded bg-[#0F131F] border border-slate-700 text-xs font-bold text-slate-200 disabled:opacity-40"
+                    className="w-8 h-8 rounded bg-[#0F131F] border border-slate-700 text-xs font-bold text-slate-200 disabled:opacity-40"
                   >
                     +
                   </button>
@@ -1518,7 +1528,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       key={t}
                       disabled={!isHost}
                       onClick={() => updateRule({ roundTime: t })}
-                      className={`flex-1 py-1.5 rounded border font-mono-num font-bold ${
+                      className={`flex-1 min-h-[36px] rounded border font-mono-num font-bold ${
                         room.rules.roundTime === t
                           ? 'bg-amber-500/25 border-amber-400 text-amber-200'
                           : 'bg-[#0F131F] border-slate-800 text-slate-400'
@@ -1537,7 +1547,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 disabled={!isHost}
                 value={room.rules.weather}
                 onChange={(e) => updateRule({ weather: e.target.value as WeatherType | 'random' })}
-                className="bg-[#0F131F] border border-slate-700 rounded-lg px-2.5 py-1.5 text-white outline-none"
+                className="min-h-[40px] bg-[#0F131F] border border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-white outline-none"
               >
                 <option value="random">Ngẫu nhiên</option>
                 {Object.entries(WEATHER_CATALOG).map(([k, meta]) => (
@@ -1549,21 +1559,23 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-3 pt-1">
-              <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 min-h-[38px] text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   disabled={!isHost}
                   checked={room.rules.rageEnabled}
                   onChange={(e) => updateRule({ rageEnabled: e.target.checked })}
+                  className="w-5 h-5 accent-amber-500"
                 />
                 Nộ (Rage)
               </label>
-              <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 min-h-[38px] text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   disabled={!isHost}
                   checked={room.rules.weatherEffectsEnabled}
                   onChange={(e) => updateRule({ weatherEffectsEnabled: e.target.checked })}
+                  className="w-5 h-5 accent-sky-500"
                 />
                 Hiệu ứng Thời tiết
               </label>
@@ -1573,21 +1585,21 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       </div>
 
       {/* Bottom Action Bar */}
-      <footer className="bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <footer className="bg-[#141824] border border-slate-800 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div className="text-xs text-slate-400">
           {isSpectator
             ? 'Bạn đang là Khán giả — khi Host bắt đầu trận đấu, màn hình sẽ tự động chuyển vào sàn đấu trực tiếp!'
             : 'Điều khiển Online: Bạn dùng bộ phím P1 (WASD + Z X C V + Q E R) hoặc nút bấm Mobile ngay trên máy mình.'}
         </div>
 
-        <div className="flex items-center gap-3 ml-auto">
+        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto sm:ml-auto">
           {isGuest && me && (
             <button
               onClick={() => {
                 soundEngine.playSfx('click');
                 onlineClient.setReady(!me.ready);
               }}
-              className={`px-6 py-3 rounded-lg font-display text-xl font-bold uppercase flex items-center gap-2 transition-colors ${
+              className={`w-full sm:w-auto px-6 min-h-[48px] rounded-lg font-display text-xl font-bold uppercase flex items-center justify-center gap-2 transition-colors ${
                 me.ready
                   ? 'bg-amber-600 hover:bg-amber-500 text-slate-950'
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -1599,7 +1611,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           )}
 
           {isSpectator && (
-            <div className="px-4 py-2.5 rounded-lg bg-violet-600/20 border border-violet-500/40 text-violet-200 text-xs font-bold uppercase flex items-center gap-2">
+            <div className="w-full sm:w-auto px-4 min-h-[44px] rounded-lg bg-violet-600/20 border border-violet-500/40 text-violet-200 text-xs font-bold uppercase flex items-center justify-center gap-2">
               <Eye className="w-4 h-4" />
               Chế độ Khán giả · Đang chờ trận đấu
             </div>
@@ -1615,7 +1627,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   setNotice({ type: 'error', text: res.error });
                 }
               }}
-              className="px-8 py-3 bg-red-600 hover:bg-red-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-display text-2xl font-bold uppercase rounded-lg flex items-center gap-2 shadow-lg shadow-red-600/20"
+              className="w-full sm:w-auto px-8 min-h-[48px] bg-red-600 hover:bg-red-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-display text-2xl font-bold uppercase rounded-lg flex items-center justify-center gap-2 shadow-lg shadow-red-600/20"
             >
               <Swords className="w-5 h-5" />
               Bắt Đầu ({teamRed.length}v{teamBlue.length})
