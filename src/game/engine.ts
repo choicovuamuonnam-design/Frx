@@ -3319,10 +3319,12 @@ export class GameEngine {
       this.pool.spawnFloatingText(f.x, f.y - 108, `NỘ: ${f.def.rageName}!`, '#FACC15', true, 1.3);
     }
 
-    // Universal Rage heal: restores 100% HP on Rage activation!
+    // Universal Rage heal: restores up to 40% of max HP on Rage activation.
     const prevHp = Math.max(0, Math.ceil(f.hp));
-    const actualHeal = Math.max(0, f.maxHp - prevHp);
-    f.hp = f.maxHp;
+    const healAmount = Math.round(f.maxHp * 0.4);
+    const nextHp = Math.min(f.maxHp, prevHp + healAmount);
+    const actualHeal = Math.max(0, nextHp - prevHp);
+    f.hp = nextHp;
     f.delayedHp = Math.max(f.delayedHp, f.hp);
     if (actualHeal > 0) {
       this.pool.spawnBurst(
@@ -3339,7 +3341,7 @@ export class GameEngine {
         'circle',
         -40
       );
-      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP (100%!)`, '#34D399', false, 1.15);
+      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP (40% tối đa!)`, '#34D399', false, 1.15);
     }
 
     // Center-screen dramatic Rage Cut-In animation (pauses game simulation while running!)
