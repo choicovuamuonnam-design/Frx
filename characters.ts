@@ -628,7 +628,7 @@ export const CHARACTERS: CharacterDef[] = [
     passiveName: 'Phước Lành Tự Hồi',
     passiveDesc: 'Tự động hồi phục nhẹ HP mỗi giây nếu không nhận sát thương trong 4 giây.',
     rageName: 'Thiên Sứ Giáng Thế',
-    rageDesc: 'Hồi 50% máu tối đa khi kích hoạt Nộ và các kỹ năng ánh sáng vừa gây sát thương vừa hồi máu cực mạnh.',
+    rageDesc: 'Hồi đầy 100% HP khi kích hoạt Nộ và các kỹ năng ánh sáng vừa gây sát thương vừa hồi máu cực mạnh.',
     skills: [
       {
         id: 'sera_orb',

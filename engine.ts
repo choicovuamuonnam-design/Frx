@@ -279,6 +279,7 @@ export class GameEngine {
         boss.delayedHp = boss.maxHp;
         boss.baseDamage *= 2;
         boss.baseSpeed *= 0.5;
+        boss.rageGainFactor *= 0.5;
       }
     }
 
@@ -528,7 +529,9 @@ export class GameEngine {
     if (def.id === 'chronos') {
       cdr -= 0.15;
     }
-    // Tất cả nhân vật dùng chung công thức tích nộ (sát thương × 0.05), không còn nerf riêng.
+    if (def.id === 'gojo') {
+      rageMult *= 0.4; // Nerf: Gojo builds Rage ~2.5x slower to balance Infinite Void
+    }
 
     const clampedCdr = Math.max(0.5, cdr);
     const maxHp = Math.round(def.stats.hp * hpMult);
@@ -3316,13 +3319,12 @@ export class GameEngine {
       this.pool.spawnFloatingText(f.x, f.y - 108, `NỘ: ${f.def.rageName}!`, '#FACC15', true, 1.3);
     }
 
-    // Universal Rage heal: hồi 50% máu tối đa của nhân vật khi kích hoạt Nộ.
-    // Lượng hồi được tính theo maxHp hiện tại và không vượt quá giới hạn máu tối đa.
+    // Universal Rage heal: restores up to 40% of max HP on Rage activation.
     const prevHp = Math.max(0, Math.ceil(f.hp));
-    const rageHeal = Math.ceil(f.maxHp * 0.5);
-    const healTarget = Math.min(f.maxHp, prevHp + rageHeal);
-    const actualHeal = Math.max(0, healTarget - prevHp);
-    f.hp = healTarget;
+    const healAmount = Math.round(f.maxHp * 0.4);
+    const nextHp = Math.min(f.maxHp, prevHp + healAmount);
+    const actualHeal = Math.max(0, nextHp - prevHp);
+    f.hp = nextHp;
     f.delayedHp = Math.max(f.delayedHp, f.hp);
     if (actualHeal > 0) {
       this.pool.spawnBurst(
@@ -3339,7 +3341,7 @@ export class GameEngine {
         'circle',
         -40
       );
-      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP (NỘ!)`, '#34D399', false, 1.15);
+      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP (40% tối đa!)`, '#34D399', false, 1.15);
     }
 
     // Center-screen dramatic Rage Cut-In animation (pauses game simulation while running!)
@@ -6325,12 +6327,19 @@ export class GameEngine {
       defender.juggleResetTimer = 2.0;
     }
 
-    // Rage Gain: chỉ người gây sát thương được tích Nộ.
-    // Công thức chung: % Nộ cộng = sát thương thực tế gây ra × 0.05.
-    // Ví dụ: 100 damage = 5% Nộ. Không cộng Nộ khi nhận sát thương.
-    if (this.config.rageEnabled && !attacker.isRageActive && finalDmg > 0) {
-      const rageFromDamage = finalDmg * 0.05 * attacker.rageGainFactor;
-      attacker.rage = Math.min(100, attacker.rage + rageFromDamage);
+    // Rage Gain (both attacker and defender!)
+    if (this.config.rageEnabled) {
+      const weatherRage = this.config.weatherEffectsEnabled ? WEATHER_CATALOG[this.weather].rageGainMultiplier : 1;
+      if (!attacker.isRageActive) {
+        attacker.rage = Math.min(
+          100,
+          attacker.rage +
+            (6 + attacker.comboCount * 0.8) * attacker.rageGainFactor * weatherRage * counter.rageGainMultiplier
+        );
+      }
+      if (!defender.isRageActive) {
+        defender.rage = Math.min(100, defender.rage + (isCrit ? 15 : 8.5) * defender.rageGainFactor * weatherRage);
+      }
     }
 
     // Feedback: Hit-stop, Screen Shake, Flash, Particles, Blood, Damage Numbers, SFX
