@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
@@ -19,9 +19,12 @@ export type ScreenName =
 interface MainMenuProps {
   coins: number;
   claimableMissionsCount: number;
+  hasAffordableShopItem?: boolean;
+  showcasePaused?: boolean;
   soundEnabled: boolean;
   latestHighlightsCount?: number;
   onOpenHighlights?: () => void;
+  onOpenWhatsNew?: () => void;
   onToggleSound: () => void;
   onNavigate: (screen: ScreenName) => void;
 }
@@ -29,15 +32,20 @@ interface MainMenuProps {
 export const MainMenu: React.FC<MainMenuProps> = ({
   coins,
   claimableMissionsCount,
+  hasAffordableShopItem = false,
+  showcasePaused = false,
   soundEnabled,
   latestHighlightsCount = 0,
   onOpenHighlights,
+  onOpenWhatsNew,
   onToggleSound,
   onNavigate,
 }) => {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pausedRef = useRef(showcasePaused);
+  pausedRef.current = showcasePaused;
 
-  // Live choreographed character battle animation on Main Menu background
+  // Live choreographed character battle animation on Main Menu background (capped ~30fps & paused when hidden/modal open)
   useEffect(() => {
     const canvas = bgCanvasRef.current;
     if (!canvas) return;
@@ -46,11 +54,22 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
     const showcase = new MenuBattleShowcase();
     let raf = 0;
-    let lastTime = performance.now();
+    let lastDraw = performance.now();
+    let drewOnce = false;
+    const FRAME_INTERVAL_MS = 33;
 
     const render = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
+      raf = requestAnimationFrame(render);
+      if (document.hidden || (pausedRef.current && drewOnce)) {
+        lastDraw = now;
+        return;
+      }
+      const elapsedMs = now - lastDraw;
+      if (drewOnce && elapsedMs < FRAME_INTERVAL_MS) return;
+
+      const dt = Math.min(0.05, Math.max(0.001, elapsedMs / 1000));
+      lastDraw = now;
+      drewOnce = true;
 
       if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
         canvas.width = window.innerWidth;
@@ -58,7 +77,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       }
 
       showcase.updateAndDraw(ctx, canvas.width, canvas.height, dt);
-      raf = requestAnimationFrame(render);
     };
 
     raf = requestAnimationFrame(render);
@@ -77,7 +95,23 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
       {/* Top Utility Row */}
       <header className="relative z-10 flex items-center justify-end max-w-7xl w-full mx-auto">
-        <div className="flex items-center gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
+          {onOpenWhatsNew && (
+            <button
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenWhatsNew();
+              }}
+              className="flex items-center gap-1.5 px-3 min-h-[44px] bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 rounded-lg text-amber-200 text-xs sm:text-sm font-semibold transition-colors"
+            >
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Có gì mới?</span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-num text-[10px] font-extrabold">
+                U6
+              </span>
+            </button>
+          )}
           <div className="flex items-center gap-2 px-3.5 min-h-[44px] bg-[#141824]/95 border border-slate-800 rounded-lg">
             <Coins className="w-4 h-4 text-amber-400" />
             <span className="font-mono-num text-sm font-bold text-amber-300">{coins.toLocaleString()}</span>
@@ -176,10 +210,27 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             className="w-full flex items-center justify-between px-3.5 sm:px-4 py-3 sm:py-3.5 min-h-[48px] bg-[#1A2030] hover:bg-[#222A3E] border border-slate-800 hover:border-amber-500/50 rounded-lg transition-colors text-left"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <ShoppingBag className="w-5 h-5 text-amber-400 shrink-0" />
+              <div className="relative shrink-0">
+                <ShoppingBag className="w-5 h-5 text-amber-400" />
+                {hasAffordableShopItem && (
+                  <span
+                    aria-label="Có vật phẩm đủ tiền mua"
+                    className="absolute -top-1.5 -right-2 w-4 h-4 rounded-full bg-red-600 text-white font-mono-num text-[10px] font-black flex items-center justify-center ring-2 ring-[#1A2030] animate-pulse"
+                  >
+                    !
+                  </span>
+                )}
+              </div>
               <div className="font-semibold text-sm sm:text-base text-white truncate">Shop &amp; Accessories</div>
             </div>
-            <span className="font-mono-num text-xs font-semibold text-amber-400 shrink-0 ml-2">OPEN</span>
+            <div className="flex items-center gap-2 shrink-0 ml-2">
+              {hasAffordableShopItem && (
+                <span className="w-5 h-5 rounded-full bg-red-600 text-white font-mono-num text-xs font-black flex items-center justify-center shadow-sm shadow-red-600/50">
+                  !
+                </span>
+              )}
+              <span className="font-mono-num text-xs font-semibold text-amber-400">OPEN</span>
+            </div>
           </button>
 
           <button

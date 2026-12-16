@@ -80,10 +80,14 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
     let last = performance.now();
 
     const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (document.hidden) {
+        last = now;
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
       engine.stepSkillPreview(dt, canvas.width, canvas.height);
-      raf = requestAnimationFrame(tick);
     };
 
     raf = requestAnimationFrame(tick);

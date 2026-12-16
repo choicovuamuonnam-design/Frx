@@ -2,6 +2,7 @@ export type GameMode =
   | 'vs_bot'
   | 'boss'
   | 'local_1v1'
+  | 'practice'
   | 'online_host'
   | 'online_guest'
   | 'online_spectator';
@@ -121,6 +122,11 @@ export interface AccessoryDef {
     thornReflectPct?: number;
     critDamagePct?: number;
     hpRegenPerSec?: number;
+    antiHealPct?: number;
+    armorPiercePct?: number;
+    executeDmgPct?: number;
+    skillDmgPct?: number;
+    startingRage?: number;
   };
 }
 
@@ -199,7 +205,7 @@ export interface MapDef {
   allowedWeathers: WeatherType[];
   platforms: PlatformRect[];
   vines?: VineDef[];
-  theme: 'city' | 'colosseum' | 'forest' | 'factory' | 'space' | 'volcano' | 'snowpeak';
+  theme: 'city' | 'colosseum' | 'forest' | 'factory' | 'space' | 'volcano' | 'snowpeak' | 'training';
 }
 
 export interface TeamFighterConfig {
@@ -260,7 +266,7 @@ export interface FighterHudSnapshot {
   comboCount: number;
   comboMultiplier: number;
   buffs: BuffInstance[];
-  milkCharge: number; // 0..3 for Bò Chiến Binh
+  milkCharge: number; // 0..2 for Bò Chiến Binh
   copiedSkillName: string | null; // for Mahoraga
   copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
   copyLockedThisRound?: boolean; // for Mahoraga (1 copied skill per round, locked for rest of round after use)
@@ -268,6 +274,9 @@ export interface FighterHudSnapshot {
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   infinityTimer?: number;
+  binhAnalyzeHits?: number;
+  binhAnalyzeReady?: boolean;
+  binhReflectedSkillName?: string | null;
   roundsWon: number;
   team?: 0 | 1;
   fighterIndex?: number;
@@ -382,6 +391,21 @@ export interface AchievementDef {
   reward: number;
 }
 
+export interface CharacterUpgradeProgress {
+  winsNormalPlus: number;
+  winsHardPlus: number;
+  winsExpert: number;
+  kills: number;
+  damageDealt: number;
+  skillsUsed: number;
+  rageUsed: number;
+  bestCombo: number;
+  critsLanded: number;
+  blocksLanded: number;
+  flawlessHardPlus: number;
+  bossWins: number;
+}
+
 export interface PlayerStats {
   matchesPlayed: number;
   matchesWon: number;
@@ -391,6 +415,8 @@ export interface PlayerStats {
   totalCrits: number;
   totalCoinsEarned: number;
   unlockedAchievements: string[];
+  expertWinsByChar?: Record<string, number>;
+  characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
 
 export type MissionFrequency = 'daily' | 'weekly';
@@ -427,6 +453,7 @@ export interface SaveData {
   settings: GameSettings;
   stats: PlayerStats;
   missions: MissionState;
+  redeemedCodes?: string[];
 }
 
 export type RemoteInputFlags = Record<ControlAction, boolean>;
@@ -518,6 +545,7 @@ export interface NetFighterState {
   burnTimer: number;
   poisonTimer?: number;
   sleepTimer?: number;
+  sleepNoHeal?: boolean;
   freezeTimer: number;
   timeStopTimer: number;
   tankerTimer: number;
@@ -536,6 +564,29 @@ export interface NetFighterState {
   chiliTimer: number;
   rollingTimer: number;
   milkCharge: number;
+  antiHealTimer?: number;
+  antiHealFactor?: number;
+  bananaBodyMissing?: boolean;
+  bananaBowTimer?: number;
+  bananaBallTimer?: number;
+  greenBananaTimer?: number;
+  bananaBunchActive?: boolean;
+  bananaBunchDepleted?: boolean;
+  bananaPeelArmorTimer?: number;
+  binhAnalyzeHits?: number;
+  binhReflectedSkillName?: string | null;
+  strangeIllusion?: {
+    timer: number;
+    centerX: number;
+    centerY: number;
+    teleportStep: number;
+  } | null;
+  flyTimer?: number;
+  hanaHealAuraTimer?: number;
+  kashimoOrbTimer?: number;
+  kashimoOrbTargetX?: number;
+  kashimoOrbTargetY?: number;
+  kashimoStormTimer?: number;
   activeBeam: {
     timer: number;
     maxTimer: number;
@@ -543,6 +594,9 @@ export interface NetFighterState {
     length: number;
     thickness: number;
     color: string;
+    skillId?: string;
+    mode?: 'single' | 'both' | 'aimed';
+    aimAngle?: number;
   } | null;
   copiedSkillName: string | null;
   copyReadySkills: string[];
@@ -580,6 +634,7 @@ export interface NetZoneState {
   life: number;
   maxLife: number;
   color: string;
+  isUltimate?: boolean;
 }
 
 export interface RageCutinState {

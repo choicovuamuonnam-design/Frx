@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame } from 'lucide-react';
+import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
-import { MAPS } from '../game/maps';
+import { MAPS, PRACTICE_MAP } from '../game/maps';
 import { ACCESSORIES } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -72,8 +72,10 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
       return pool[Math.floor(Math.random() * pool.length)];
     };
 
-    const resolvedMapId =
-      mapId === 'random'
+    const isPractice = mode === 'practice';
+    const resolvedMapId = isPractice
+      ? PRACTICE_MAP.id
+      : mapId === 'random'
         ? MAPS[Math.floor(Math.random() * MAPS.length)].id
         : mapId;
 
@@ -104,15 +106,15 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
       p1CharacterLevel: Math.max(1, characterLevels[resolvedP1Id] || 1),
       p2CharacterLevel: mode === 'local_1v1' ? Math.max(1, characterLevels[resolvedP2Id] || 1) : 1,
       p1Accessories: p1Acc,
-      p2Accessories: p2Acc,
+      p2Accessories: isPractice ? [] : p2Acc,
       accessoryLevels,
       characterLevels,
-      roundTime,
-      totalRounds,
-      weather,
-      dynamicWeather,
+      roundTime: isPractice ? 0 : roundTime,
+      totalRounds: isPractice ? 1 : totalRounds,
+      weather: isPractice ? 'sunny' : weather,
+      dynamicWeather: isPractice ? false : dynamicWeather,
       rageEnabled,
-      weatherEffectsEnabled,
+      weatherEffectsEnabled: isPractice ? false : weatherEffectsEnabled,
     });
   };
 
@@ -156,12 +158,13 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             1. Mode & Rules
           </h2>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
             {(
               [
                 { id: 'vs_bot', label: '1P vs Bot', icon: Bot, activeClass: 'bg-red-600 border-red-500 text-white' },
                 { id: 'boss', label: 'Đấu Boss', icon: Flame, activeClass: 'bg-orange-600 border-orange-400 text-white' },
                 { id: 'local_1v1', label: '1v1 Đối Kháng', icon: Users, activeClass: 'bg-blue-600 border-blue-500 text-white' },
+                { id: 'practice', label: 'Luyện Tập', icon: Target, activeClass: 'bg-emerald-600 border-emerald-400 text-white' },
               ] as const
             ).map((item) => {
               const Icon = item.icon;
@@ -197,9 +200,10 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             {mode === 'vs_bot' && 'Đấu đối kháng tiêu chuẩn với Bot AI theo thể thức BO.'}
             {mode === 'boss' && 'Đấu với Boss (Gojo, Sukuna hoặc Doraemon): Boss có x2 Máu, x2 Sát Thương, -50% Tốc Độ & -50% Tích Nộ!'}
             {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình.'}
+            {mode === 'practice' && 'Luyện tập combo tự do với Dummy 4.000 HP bất tử trên sàn phẳng không có platform (tự hồi máu sau 2.5s).'}
           </div>
 
-          {mode !== 'local_1v1' && (
+          {mode !== 'local_1v1' && mode !== 'practice' && (
             <div className="space-y-1.5">
               <label className="text-xs text-slate-400 font-medium">Độ khó Bot AI</label>
               <div className="grid grid-cols-4 gap-1.5">
@@ -220,79 +224,81 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs text-slate-400 font-medium">Số Round</label>
-                <span className="text-[10px] font-mono-num text-sky-300">
-                  Chạm {Math.floor(totalRounds / 2) + 1}/{totalRounds}
-                </span>
-              </div>
+          {mode !== 'practice' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <div className="flex gap-1">
-                  {[1, 3, 5, 7].map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setTotalRounds(r)}
-                      className={`flex-1 min-h-[38px] text-[11px] font-mono-num font-bold rounded border ${
-                        totalRounds === r
-                          ? 'bg-sky-500 border-sky-400 text-slate-950'
-                          : 'bg-[#0F131F] border-slate-800 text-slate-300'
-                      }`}
-                    >
-                      BO{r}
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-slate-400 font-medium">Số Round</label>
+                  <span className="text-[10px] font-mono-num text-sky-300">
+                    Chạm {Math.floor(totalRounds / 2) + 1}/{totalRounds}
+                  </span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-slate-400 mr-1">Custom:</span>
-                  <button
-                    type="button"
-                    onClick={() => setTotalRounds((v) => Math.max(1, v - 1))}
-                    className="w-9 h-9 rounded bg-[#0F131F] border border-slate-700 hover:border-slate-500 text-sm font-bold text-slate-200"
-                  >
-                    -
-                  </button>
-                  <input
-                    type="number"
-                    min={1}
-                    max={15}
-                    value={totalRounds}
-                    onChange={(e) => {
-                      const n = Math.floor(Number(e.target.value));
-                      if (Number.isFinite(n)) {
-                        setTotalRounds(Math.max(1, Math.min(15, n)));
-                      }
-                    }}
-                    className="w-14 h-9 text-center bg-[#0B0D14] border border-slate-700 focus:border-sky-400 rounded text-base sm:text-xs font-mono-num font-bold text-white outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setTotalRounds((v) => Math.min(15, v + 1))}
-                    className="w-9 h-9 rounded bg-[#0F131F] border border-slate-700 hover:border-slate-500 text-sm font-bold text-slate-200"
-                  >
-                    +
-                  </button>
+                <div className="space-y-1.5">
+                  <div className="flex gap-1">
+                    {[1, 3, 5, 7].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setTotalRounds(r)}
+                        className={`flex-1 min-h-[38px] text-[11px] font-mono-num font-bold rounded border ${
+                          totalRounds === r
+                            ? 'bg-sky-500 border-sky-400 text-slate-950'
+                            : 'bg-[#0F131F] border-slate-800 text-slate-300'
+                        }`}
+                      >
+                        BO{r}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400 mr-1">Custom:</span>
+                    <button
+                      type="button"
+                      onClick={() => setTotalRounds((v) => Math.max(1, v - 1))}
+                      className="w-9 h-9 rounded bg-[#0F131F] border border-slate-700 hover:border-slate-500 text-sm font-bold text-slate-200"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={15}
+                      value={totalRounds}
+                      onChange={(e) => {
+                        const n = Math.floor(Number(e.target.value));
+                        if (Number.isFinite(n)) {
+                          setTotalRounds(Math.max(1, Math.min(15, n)));
+                        }
+                      }}
+                      className="w-14 h-9 text-center bg-[#0B0D14] border border-slate-700 focus:border-sky-400 rounded text-base sm:text-xs font-mono-num font-bold text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTotalRounds((v) => Math.min(15, v + 1))}
+                      className="w-9 h-9 rounded bg-[#0F131F] border border-slate-700 hover:border-slate-500 text-sm font-bold text-slate-200"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs text-slate-400 font-medium">Thời gian</label>
-              <select
-                value={roundTime}
-                onChange={(e) => setRoundTime(Number(e.target.value))}
-                className="w-full min-h-[40px] py-2 px-2.5 bg-[#0F131F] border border-slate-700 rounded text-base sm:text-xs font-mono-num text-white"
-              >
-                <option value={60}>60 giây</option>
-                <option value={90}>90 giây</option>
-                <option value={120}>120 giây</option>
-                <option value={180}>180 giây</option>
-                <option value={0}>Không giới hạn</option>
-              </select>
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400 font-medium">Thời gian</label>
+                <select
+                  value={roundTime}
+                  onChange={(e) => setRoundTime(Number(e.target.value))}
+                  className="w-full min-h-[40px] py-2 px-2.5 bg-[#0F131F] border border-slate-700 rounded text-base sm:text-xs font-mono-num text-white"
+                >
+                  <option value={60}>60 giây</option>
+                  <option value={90}>90 giây</option>
+                  <option value={120}>120 giây</option>
+                  <option value={180}>180 giây</option>
+                  <option value={0}>Không giới hạn</option>
+                </select>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="space-y-1 pt-1 border-t border-slate-800">
             <label className="flex items-center justify-between min-h-[40px] text-xs text-slate-300 cursor-pointer">
@@ -304,26 +310,32 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                 className="accent-amber-500 w-5 h-5"
               />
             </label>
-            <label className="flex items-center justify-between min-h-[40px] text-xs text-slate-300 cursor-pointer">
-              <span>Thời tiết ảnh hưởng Gameplay</span>
-              <input
-                type="checkbox"
-                checked={weatherEffectsEnabled}
-                onChange={(e) => setWeatherEffectsEnabled(e.target.checked)}
-                className="accent-sky-500 w-5 h-5"
-              />
-            </label>
-            <label className="flex items-center justify-between min-h-[40px] text-xs text-slate-300 cursor-pointer">
-              <span>Thời tiết biến đổi trong trận</span>
-              <input
-                type="checkbox"
-                checked={dynamicWeather}
-                onChange={(e) => setDynamicWeather(e.target.checked)}
-                className="accent-emerald-500 w-5 h-5"
-              />
-            </label>
+            {mode !== 'practice' && (
+              <>
+                <label className="flex items-center justify-between min-h-[40px] text-xs text-slate-300 cursor-pointer">
+                  <span>Thời tiết ảnh hưởng Gameplay</span>
+                  <input
+                    type="checkbox"
+                    checked={weatherEffectsEnabled}
+                    onChange={(e) => setWeatherEffectsEnabled(e.target.checked)}
+                    className="accent-sky-500 w-5 h-5"
+                  />
+                </label>
+                <label className="flex items-center justify-between min-h-[40px] text-xs text-slate-300 cursor-pointer">
+                  <span>Thời tiết biến đổi trong trận</span>
+                  <input
+                    type="checkbox"
+                    checked={dynamicWeather}
+                    onChange={(e) => setDynamicWeather(e.target.checked)}
+                    className="accent-emerald-500 w-5 h-5"
+                  />
+                </label>
+              </>
+            )}
             <div className="pt-1 text-[11px] text-amber-300/90 leading-snug">
-              Lưu ý: Chỉ đấu Bot Normal trở lên mới tính nhiệm vụ &amp; thưởng xu trọn vẹn (1v1 Đối Kháng không thưởng xu).
+              {mode === 'practice'
+                ? 'Chế độ Luyện Tập không tính điểm thành tích, nhiệm vụ hay thưởng xu.'
+                : 'Lưu ý: Chỉ đấu Bot Normal trở lên mới tính nhiệm vụ & thưởng xu trọn vẹn (1v1 Đối Kháng không thưởng xu).'}
             </div>
           </div>
         </div>
@@ -334,88 +346,116 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             <h2 className="font-display text-lg font-bold uppercase text-slate-200">
               2. Arena Map & Weather
             </h2>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <CloudSun className="w-4 h-4 text-sky-400 shrink-0" />
-              <select
-                value={weather}
-                onChange={(e) => setWeather(e.target.value as WeatherType | 'random')}
-                className="flex-1 sm:flex-none min-h-[40px] py-1.5 px-3 bg-[#0F131F] border border-slate-700 rounded-lg text-base sm:text-xs font-medium text-white"
-              >
-                <option value="random">Ngẫu nhiên theo Map</option>
-                {(Object.keys(WEATHER_CATALOG) as WeatherType[]).map((w) => (
-                  <option key={w} value={w}>
-                    {WEATHER_CATALOG[w].name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {mode !== 'practice' && (
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <CloudSun className="w-4 h-4 text-sky-400 shrink-0" />
+                <select
+                  value={weather}
+                  onChange={(e) => setWeather(e.target.value as WeatherType | 'random')}
+                  className="flex-1 sm:flex-none min-h-[40px] py-1.5 px-3 bg-[#0F131F] border border-slate-700 rounded-lg text-base sm:text-xs font-medium text-white"
+                >
+                  <option value="random">Ngẫu nhiên theo Map</option>
+                  {(Object.keys(WEATHER_CATALOG) as WeatherType[]).map((w) => (
+                    <option key={w} value={w}>
+                      {WEATHER_CATALOG[w].name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
-          <div className="flex sm:grid sm:grid-cols-4 lg:grid-cols-8 gap-2.5 overflow-x-auto pb-1 sm:pb-0 snap-x no-scrollbar">
-            <button
-              onClick={() => {
-                soundEngine.playSfx('click');
-                setMapId('random');
-              }}
-              className={`min-w-[108px] sm:min-w-0 shrink-0 snap-start p-2.5 sm:p-3 rounded-lg border text-left transition-all flex flex-col justify-between gap-2 ${
-                mapId === 'random'
-                  ? 'border-amber-400 bg-[#1D2436]'
-                  : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
-              }`}
-            >
-              <div className="h-10 w-full rounded border border-dashed border-amber-400/50 bg-gradient-to-br from-amber-500/20 via-purple-600/20 to-sky-500/20 flex items-center justify-center">
-                <Shuffle className="w-5 h-5 text-amber-300" />
+          {mode === 'practice' ? (
+            <div className="bg-[#0F131F] border border-emerald-500/40 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div
+                  className="w-20 h-14 rounded-lg border border-emerald-400/40 shrink-0"
+                  style={{
+                    background: `linear-gradient(180deg, ${PRACTICE_MAP.skyTop} 0%, ${PRACTICE_MAP.skyBottom} 70%, ${PRACTICE_MAP.groundColor} 100%)`,
+                  }}
+                />
+                <div className="space-y-1">
+                  <div className="font-display text-xl font-bold uppercase text-emerald-300">
+                    {PRACTICE_MAP.name}
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    {PRACTICE_MAP.subtitle} · Không có platform · Thời gian ∞ · Không hiệu ứng thời tiết
+                  </p>
+                </div>
               </div>
-              <div className="font-semibold text-xs text-amber-300 leading-tight">Ngẫu nhiên</div>
-            </button>
-
-            {MAPS.map((m) => {
-              const active = m.id === mapId;
-              return (
+              <div className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-500/40 text-xs font-mono-num font-bold text-emerald-300 shrink-0">
+                DUMMY 4.000 HP
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex sm:grid sm:grid-cols-4 lg:grid-cols-8 gap-2.5 overflow-x-auto pb-1 sm:pb-0 snap-x no-scrollbar">
                 <button
-                  key={m.id}
                   onClick={() => {
                     soundEngine.playSfx('click');
-                    setMapId(m.id);
+                    setMapId('random');
                   }}
-                  className={`min-w-[116px] sm:min-w-0 shrink-0 snap-start p-2.5 sm:p-3 rounded-lg border text-left transition-all flex flex-col justify-between gap-2 ${
-                    active
+                  className={`min-w-[108px] sm:min-w-0 shrink-0 snap-start p-2.5 sm:p-3 rounded-lg border text-left transition-all flex flex-col justify-between gap-2 ${
+                    mapId === 'random'
                       ? 'border-amber-400 bg-[#1D2436]'
                       : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
                   }`}
                 >
-                  <div
-                    className="h-10 w-full rounded border border-white/10"
-                    style={{
-                      background: `linear-gradient(180deg, ${m.skyTop} 0%, ${m.skyBottom} 70%, ${m.groundColor} 100%)`,
-                    }}
-                  />
-                  <div className="font-semibold text-xs text-white leading-tight truncate w-full">{m.name}</div>
+                  <div className="h-10 w-full rounded border border-dashed border-amber-400/50 bg-gradient-to-br from-amber-500/20 via-purple-600/20 to-sky-500/20 flex items-center justify-center">
+                    <Shuffle className="w-5 h-5 text-amber-300" />
+                  </div>
+                  <div className="font-semibold text-xs text-amber-300 leading-tight">Ngẫu nhiên</div>
                 </button>
-              );
-            })}
-          </div>
 
-          <div className="bg-[#0F131F] border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-slate-300">
-              {selectedMap ? (
-                <>
-                  <strong className="text-white">{selectedMap.name}:</strong> {selectedMap.subtitle}
-                </>
-              ) : (
-                <>
-                  <strong className="text-amber-300">Ngẫu nhiên Map:</strong> Hệ thống sẽ chọn ngẫu nhiên 1 trong {MAPS.length} bản đồ khi bắt đầu trận!
-                </>
-              )}
-            </span>
-            <span className="text-sky-400">
-              {weather === 'random'
-                ? selectedMap
-                  ? `Thời tiết phù hợp: ${selectedMap.allowedWeathers.map((w) => WEATHER_CATALOG[w].name).join(', ')}`
-                  : 'Thời tiết phù hợp tự động theo Map được chọn'
-                : WEATHER_CATALOG[weather].effectSummary}
-            </span>
-          </div>
+                {MAPS.map((m) => {
+                  const active = m.id === mapId;
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        setMapId(m.id);
+                      }}
+                      className={`min-w-[116px] sm:min-w-0 shrink-0 snap-start p-2.5 sm:p-3 rounded-lg border text-left transition-all flex flex-col justify-between gap-2 ${
+                        active
+                          ? 'border-amber-400 bg-[#1D2436]'
+                          : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
+                      }`}
+                    >
+                      <div
+                        className="h-10 w-full rounded border border-white/10"
+                        style={{
+                          background: `linear-gradient(180deg, ${m.skyTop} 0%, ${m.skyBottom} 70%, ${m.groundColor} 100%)`,
+                        }}
+                      />
+                      <div className="font-semibold text-xs text-white leading-tight truncate w-full">{m.name}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="bg-[#0F131F] border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-300">
+                  {selectedMap ? (
+                    <>
+                      <strong className="text-white">{selectedMap.name}:</strong> {selectedMap.subtitle}
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-amber-300">Ngẫu nhiên Map:</strong> Hệ thống sẽ chọn ngẫu nhiên 1 trong {MAPS.length} bản đồ khi bắt đầu trận!
+                    </>
+                  )}
+                </span>
+                <span className="text-sky-400">
+                  {weather === 'random'
+                    ? selectedMap
+                      ? `Thời tiết phù hợp: ${selectedMap.allowedWeathers.map((w) => WEATHER_CATALOG[w].name).join(', ')}`
+                      : 'Thời tiết phù hợp tự động theo Map được chọn'
+                    : WEATHER_CATALOG[weather].effectSummary}
+                </span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -501,12 +541,22 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           }`}
         >
           <div className="flex items-center justify-between gap-1">
-            <span className={`text-[11px] sm:text-xs font-bold uppercase tracking-wider truncate ${mode === 'boss' ? 'text-orange-400' : 'text-blue-400'}`}>
+            <span
+              className={`text-[11px] sm:text-xs font-bold uppercase tracking-wider truncate ${
+                mode === 'boss'
+                  ? 'text-orange-400'
+                  : mode === 'practice'
+                    ? 'text-emerald-400'
+                    : 'text-blue-400'
+              }`}
+            >
               {mode === 'boss'
-                ? `BOSS`
-                : mode !== 'local_1v1'
-                  ? `Bot`
-                  : 'Player 2'}
+                ? 'BOSS'
+                : mode === 'practice'
+                  ? 'Dummy (4000 HP)'
+                  : mode !== 'local_1v1'
+                    ? 'Bot'
+                    : 'Player 2'}
             </span>
             <span className="text-[10px] sm:text-[11px] text-slate-400 truncate">
               {selectingFor === 1 ? 'Đang chọn' : 'Nhấn đổi'}
@@ -581,7 +631,15 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             <h2 className="font-display text-base sm:text-lg font-bold uppercase text-white truncate">
               3. Select Fighter{' '}
               <span className={selectingFor === 0 ? 'text-red-400' : 'text-blue-400'}>
-                ({selectingFor === 0 ? 'Player 1' : mode !== 'local_1v1' ? 'Bot P2' : 'Player 2'})
+                (
+                {selectingFor === 0
+                  ? 'Player 1'
+                  : mode === 'practice'
+                    ? 'Dummy P2'
+                    : mode !== 'local_1v1'
+                      ? 'Bot P2'
+                      : 'Player 2'}
+                )
               </span>
             </h2>
             <div className="flex gap-1.5 shrink-0">

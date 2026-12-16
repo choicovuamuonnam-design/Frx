@@ -162,6 +162,14 @@ export class BotController {
         Math.random() < 0.55 * diffScale
       ) {
         out.skill3 = true; // Sukuna Counter!
+      } else if (
+        self.def.id === 'banana_guy' &&
+        self.isRageActive &&
+        self.skillCooldowns[2] <= 0 &&
+        self.bananaPeelArmorTimer <= 0 &&
+        Math.random() < 0.6 * diffScale
+      ) {
+        out.skill3 = true; // Banana Peel Armor counter-stun!
       } else if (Math.random() < 0.65 * diffScale) {
         this.wantBlock = true;
         this.blockTimer = difficulty === 'expert' ? 0.38 : 0.55;
@@ -184,7 +192,7 @@ export class BotController {
       }
     }
 
-    // 4. Special handling for Bò Chiến Binh Milk Beam charge (3s)
+    // 4. Special handling for Bò Chiến Binh Milk Beam charge (2s)
     if (self.def.id === 'bo_chien_binh' && this.holdingMilkCharge) {
       this.milkHoldElapsed += dt;
       out.skill1 = true;
@@ -194,7 +202,7 @@ export class BotController {
         (!oppInvisible && dist < 95 && opp.stunTimer <= 0 && opp.rootTimer <= 0 && difficulty !== 'easy') ||
         self.stunTimer > 0 ||
         self.boBeamLockTimer > 0 ||
-        self.milkCharge >= 3
+        self.milkCharge >= 2
       ) {
         this.holdingMilkCharge = false;
         this.milkHoldElapsed = 0;
@@ -276,9 +284,15 @@ export class BotController {
           self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5;
         const boBeamSkillsLocked =
           self.def.id === 'bo_chien_binh' && self.boBeamLockTimer > 0;
+        const bananaGreenLocked =
+          self.def.id === 'banana_guy' && self.greenBananaTimer > 0;
+        const bananaRageC1Locked =
+          self.def.id === 'banana_guy' && self.isRageActive && self.bananaBunchActive;
+        const bananaRageC2Locked =
+          self.def.id === 'banana_guy' && self.isRageActive && self.bananaBunchDepleted;
         const skillReady = [
-          !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[0] <= 0,
-          !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[1] <= 0,
+          !gojoSkillsLocked && !boBeamSkillsLocked && !bananaGreenLocked && !bananaRageC1Locked && self.skillCooldowns[0] <= 0,
+          !gojoSkillsLocked && !boBeamSkillsLocked && !bananaGreenLocked && !bananaRageC2Locked && self.skillCooldowns[1] <= 0,
           !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[2] <= 0,
         ];
 
@@ -295,13 +309,65 @@ export class BotController {
 
         if (Math.random() < skillChance) {
           // Healers & survival skills when low HP
-          if (
-            self.def.id === 'seraphina' &&
-            self.hp < self.maxHp * 0.7 &&
-            skillReady[1]
-          ) {
-            out.skill2 = true;
-            choseSkill = true;
+          if (self.def.id === 'seraphina') {
+            if (self.isRageActive) {
+              if (skillReady[1] && self.hp < self.maxHp * 0.8 && self.hanaHealAuraTimer <= 0) {
+                out.skill2 = true; // Rage C2: 20 HP/s aura!
+                choseSkill = true;
+              } else if (skillReady[2]) {
+                out.skill3 = true; // Rage C3: Jacob's Ladder Ultimate!
+                choseSkill = true;
+              } else if (skillReady[0] && self.flyTimer <= 0.5) {
+                out.skill1 = true; // Rage C1: Fly 10s!
+                choseSkill = true;
+              }
+            } else {
+              if (self.hp < self.maxHp * 0.65 && skillReady[1]) {
+                out.skill2 = true;
+                choseSkill = true;
+              } else if (skillReady[0]) {
+                out.skill1 = true; // Normal C1: Jacob's Ladder auto-aim!
+                choseSkill = true;
+              } else if (skillReady[2]) {
+                out.skill3 = true;
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'glacius') {
+            if (self.isRageActive) {
+              if (skillReady[2]) {
+                out.skill3 = true; // Rage C3: Ice Meteor full-map freeze!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 520) {
+                out.skill1 = true; // Rage C1: Maximum Output Frost Calm!
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 580) {
+                out.skill2 = true; // Rage C2: Maximum Output Ice Spikes!
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[2] && self.hp < self.maxHp * 0.72) {
+                out.skill3 = true; // Normal C3: Reverse Cursed Technique heal 20%!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 440) {
+                out.skill1 = true; // Normal C1: Frost Calm!
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 560) {
+                out.skill2 = true; // Normal C2: Ice Spikes!
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'volt' && self.isRageActive) {
+            if (skillReady[2] && self.kashimoStormTimer <= 0) {
+              out.skill3 = true; // Rage C3: 4s random lightning storm!
+              choseSkill = true;
+            } else if (skillReady[0] && dist < 560 && self.kashimoOrbTimer <= 0) {
+              out.skill1 = true; // Rage C1: 3 Electric Orbs auto-aim beam!
+              choseSkill = true;
+            } else if (skillReady[1] && dist < 540) {
+              out.skill2 = true; // Rage C2: Electric Tiger!
+              choseSkill = true;
+            }
           } else if (
             self.def.id === 'chronos' &&
             self.hp < self.maxHp * 0.65 &&
@@ -357,10 +423,10 @@ export class BotController {
             choseSkill = true;
           } else if (
             self.def.id === 'volt' &&
-            weather === 'rain' &&
-            skillReady[2]
+            skillReady[2] &&
+            (weather === 'rain' || dist < 520)
           ) {
-            out.skill3 = true; // Thunderstorm / lightning puddle synergy!
+            out.skill3 = true; // Instant lightning strike!
             choseSkill = true;
           } else if (
             self.def.id === 'steve' &&
@@ -498,6 +564,62 @@ export class BotController {
               out.skill1 = true; // Đàn dê con!
               choseSkill = true;
             }
+          } else if (self.def.id === 'banana_guy') {
+            if (self.isRageActive) {
+              if (!self.bananaBunchActive && skillReady[0] && Math.random() < 0.5) {
+                out.skill1 = true; // Hóa 1 Nải Chuối!
+                choseSkill = true;
+              } else if (self.bananaBunchActive && skillReady[1] && dist < 580) {
+                out.skill2 = true; // Xả 8 quả chuối!
+                choseSkill = true;
+              } else if (!self.bananaBunchActive && skillReady[1] && Math.abs(dy) < 95 && dist < 660 && Math.random() < 0.65) {
+                out.skill2 = true; // Laser Sữa Chuối Lắc!
+                choseSkill = true;
+              } else if (skillReady[2] && self.bananaPeelArmorTimer <= 0 && dist < 240) {
+                out.skill3 = true; // Giáp Vỏ Chuối!
+                choseSkill = true;
+              }
+            } else {
+              const safeToRoll =
+                self.x > 250 && self.x < map.worldWidth - 250 && Math.abs(dy) < 88 && dist < 380;
+              if (skillReady[2] && self.hp < self.maxHp * 0.55 && dist < 230) {
+                out.skill3 = true; // Hóa Chuối Xanh -70% DMG!
+                choseSkill = true;
+              } else if (skillReady[1] && safeToRoll && Math.random() < 0.52) {
+                out.skill2 = true; // Quả Cầu Chuối Lăn!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 540) {
+                out.skill1 = true; // Bắn Chuối!
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'binh_tubi') {
+            if (!self.grounded && self.binhJumpLaserReady && skillReady[1]) {
+              out.skill2 = true; // C1 -> C2: Auto-aim laser xuống đối thủ!
+              choseSkill = true;
+            } else if (self.isRageActive) {
+              if (skillReady[2] && dist < 560 && opp.sleepTimer <= 0 && Math.random() < 0.65) {
+                out.skill3 = true; // Sóng Ngủ Không Hồi Máu!
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 310 && self.hp > self.maxHp * 0.55 && Math.random() < 0.6) {
+                out.skill2 = true; // Tự Bạo -40% Base HP sát thương cực đại!
+                choseSkill = true;
+              } else if (skillReady[0] && Math.abs(dy) < 95 && dist < 850) {
+                out.skill1 = true; // Laser Đỏ 2 bên!
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[0] && (dist > 220 || Math.random() < 0.55)) {
+                out.skill1 = true; // Siêu Nhảy + Sóng Xung Kích toàn map!
+                choseSkill = true;
+              } else if (skillReady[2] && dist < 520 && Math.random() < 0.62) {
+                out.skill3 = true; // Tàng hình ra sau lưng đẩy lùi + choáng!
+                choseSkill = true;
+              } else if (skillReady[1] && Math.abs(dy) < 85 && dist < 850) {
+                out.skill2 = true; // Bắn tia Laser Đỏ thẳng cuối map!
+                choseSkill = true;
+              }
+            }
           } else {
             // General skill selection by range
             const canMahoCopy =
@@ -543,6 +665,7 @@ export class BotController {
       if (
         !(self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5) &&
         !(self.def.id === 'bo_chien_binh' && self.boBeamLockTimer > 0) &&
+        !(self.def.id === 'banana_guy' && (self.greenBananaTimer > 0 || (self.isRageActive && self.bananaBunchActive))) &&
         self.skillCooldowns[0] <= 0 &&
         Math.random() < 0.6 * diffScale
       ) {

@@ -33,6 +33,11 @@ export interface ActiveBeam {
   color: string;
   skillId: string;
   castId?: number;
+  startedAt?: number;
+  clashLocked?: boolean;
+  clashResolved?: boolean;
+  mode?: 'single' | 'both' | 'aimed';
+  aimAngle?: number;
 }
 
 export interface FighterSnapshot {
@@ -75,6 +80,11 @@ export interface FighterEntity {
   thornReflectPct: number;
   critDamageBonus: number;
   hpRegenPerSec: number;
+  antiHealPct: number;
+  armorPiercePct: number;
+  executeDmgPct: number;
+  skillDmgPct: number;
+  startingRage: number;
 
   // Rage
   rage: number; // 0..100
@@ -123,8 +133,11 @@ export interface FighterEntity {
   poisonTimer: number;
   poisonDps: number;
   sleepTimer: number;
+  sleepNoHeal: boolean;
   freezeTimer: number;
   timeStopTimer: number;
+  antiHealTimer: number;
+  antiHealFactor: number;
 
   // Character-Specific Mechanics
   tankerTimer: number; // BảoC V
@@ -138,7 +151,7 @@ export interface FighterEntity {
   rollingTimer: number; // BảoC X
   shadowExecTimer: number; // Ninja V delayed assassination
   shadowExecCastId: number;
-  milkCharge: number; // Bò Chiến Binh X hold (0..3)
+  milkCharge: number; // Bò Chiến Binh X hold (0..2)
   boBeamLockTimer: number; // Bò Chiến Binh 5s skill lock after firing Beam Sữa
   activeBeam: ActiveBeam | null;
   copiedSkill: { sourceCharId: string; slot: 0 | 1 | 2; name: string } | null;
@@ -181,6 +194,42 @@ export interface FighterEntity {
   xiBeoBlinkTimer: number;
   xiBeoBlinkRemaining: number;
   xiBeoBlinkCastId: number;
+  bananaPeelTimer: number;
+  bananaBodyMissing: boolean;
+  bananaBowTimer: number;
+  bananaBallTimer: number;
+  bananaBallCastId: number;
+  greenBananaTimer: number;
+  bananaBunchActive: boolean;
+  bananaBunchDepleted: boolean;
+  bananaPeelArmorTimer: number;
+  strangeIllusionTimer: number;
+  strangeIllusionCenterX: number;
+  strangeIllusionCenterY: number;
+  strangeIllusionStartY: number;
+  strangeIllusionTargetIdx: number;
+  strangeIllusionTeleportStep: number;
+  strangeIllusionTick: number;
+  strangeIllusionCastId: number;
+  strangeSuspendedTimer: number;
+  binhAnalyzeHits: number;
+  binhReflectCooldown: number;
+  binhReflectedSkillId: string | null;
+  binhReflectedSkillName: string | null;
+  binhJumpLaserReady: boolean;
+  binhAmbushTimer: number;
+  binhAmbushCastId: number;
+  freezeEndSlowDuration: number;
+  flyTimer: number;
+  hanaHealAuraTimer: number;
+  kashimoOrbTimer: number;
+  kashimoOrbTick: number;
+  kashimoOrbCastId: number;
+  kashimoOrbTargetX: number;
+  kashimoOrbTargetY: number;
+  kashimoStormTimer: number;
+  kashimoStormTick: number;
+  kashimoStormCastId: number;
 
   // Match Stats
   roundsWon: number;

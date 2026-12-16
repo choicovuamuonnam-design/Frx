@@ -57,6 +57,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'glacius', reason: 'Thuộc tính Lửa áp đảo hoàn toàn Băng Ngưng của Uraume và làm tan vùng hàn khí.' },
     { targetId: 'steve', reason: 'Cầu Lửa & Cột Lửa đánh từ trên cao vượt qua tháp 3 Block và kích nổ TNT.' },
     { targetId: 'mit_to_bit', reason: 'Cột Lửa & Bùng Nổ Nhiệt Hạch đốt cháy toàn bộ Minions ngay lập tức.' },
+    { targetId: 'banana_guy', reason: 'Nhiệt hỏa đốt cháy vỏ chuối và xuyên qua lớp phòng ngự chuối xanh.' },
   ],
   glacius: [
     { targetId: 'steve', reason: 'Băng Ngưng làm chậm và Đóng Băng cứng xuyên qua khả năng kháng Choáng của Steve.' },
@@ -72,6 +73,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'steve', reason: 'Búa Tạ & Xích Móc Kéo phá giáp, nghiền nát công trình 3 Block dễ dàng.' },
     { targetId: 'mahoraga', reason: 'Sát thương đơn phát cực đại hạ gục trước khi kịp thích nghi.' },
     { targetId: 'kensei', reason: 'Vũ khí hạng nặng xuyên 40% Block và đè bẹp thế thủ kiếm.' },
+    { targetId: 'binh_tubi', reason: 'Búa Tạ & Xích Móc kéo Bình Tubi từ trên không xuống và dứt điểm trước khi đủ 36 nhịp phân tích.' },
   ],
   seraphina: [
     { targetId: 'pyra', reason: 'Thánh Địa hồi phục liên tục vô hiệu hóa sát thương thiêu đốt.' },
@@ -82,6 +84,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'boomer', reason: 'Vùng Trọng Trường nuốt gọn và bẻ cong bom nảy lẫn tên lửa.' },
     { targetId: 'sukuna', reason: 'Vùng Trọng Trường & Hố Đen khóa chặt các pha Dash áp sát của Sukuna máu giấy.' },
     { targetId: 'glacius', reason: 'Làm chủ không trung né tường băng gai và kéo phá nhịp Băng Ngưng của Uraume.' },
+    { targetId: 'banana_guy', reason: 'Trọng trường giữ trên không né vỏ chuối và bẻ gãy pha lăn cầu chuối.' },
   ],
   boomer: [
     { targetId: 'chronos', reason: 'Đặt Mìn Cạm Bẫy ngay vị trí cũ hoặc trên Platform khiến Dr. Strange Tua Ngược là nổ.' },
@@ -92,6 +95,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'mahoraga', reason: 'Ngưng Đọng Thời Gian & Tua Ngược làm rối loạn nhịp thích nghi.' },
     { targetId: 'gojo', reason: 'Vòng Ma Pháp Ngưng Đọng vượt qua khoảng cách vô hạn của Vô Hạ Hạn.' },
     { targetId: 'seraphina', reason: 'Ngưng Đọng Thời Gian cắt ngang hồi máu và dồn sát thương phép.' },
+    { targetId: 'binh_tubi', reason: 'Ngưng Đọng Thời Gian cắt đứt combo nhảy laser và Tua Ngược hóa giải pha tự nổ.' },
   ],
   kensei: [
     { targetId: 'gojo', reason: 'Kiếm ý chém đứt không gian và Phản Đòn bắt bài Hách lao tới.' },
@@ -107,6 +111,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'bo_chien_binh', reason: 'Kháng Choáng tuyệt đối vô hiệu hóa Bò Rống và tháp 3 Block chắn tia Beam.' },
     { targetId: 'megumi', reason: 'Miễn Choáng tuyệt đối khắc chế hoàn toàn Chim Điện Nue và tháp Block chặn Thỏ lẫn Hàm Mô.' },
     { targetId: 'volt', reason: 'Miễn nhiễm hoàn toàn Choáng sấm sét và cắt góc di chuyển bằng Xe Mỏ TNT.' },
+    { targetId: 'banana_guy', reason: 'Kháng Choáng tuyệt đối miễn nhiễm hoàn toàn Vỏ Chuối lẫn Giáp Vỏ Chuối phản choáng.' },
   ],
   gojo: [
     { targetId: 'graviton', reason: 'Thương & Hách áp đảo hoàn toàn trường trọng lực, Hư Thức Tử nuốt gọn Hố Đen.' },
@@ -115,8 +120,9 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   ],
   sukuna: [
     { targetId: 'ninja', reason: 'Hắc Thiểm lướt sau lưng & Counter bắt chết các pha ám sát của Ninja.' },
-    { targetId: 'megumi', reason: 'Nguyền Vương áp đảo hoàn toàn Thập Chủng Ảnh và dồn chết trước khi hóa Ma Hư La.' },
+    { targetId: 'megumi', reason: 'Nguyền Vương áp đảo hoàn toàn Thập Chủng Ảnh và dồn chết trước khi mở Chimera Shadow Garden.' },
     { targetId: 'chronos', reason: 'Counter & Hắc Thiểm 100% Chí Mạng trừng phạt Dr. Strange ngay khi hết Tua Ngược.' },
+    { targetId: 'binh_tubi', reason: 'Counter bắt chết pha ẩn thân đánh sau lưng và áp sát trừng phạt tầm bắn Laser.' },
   ],
   megumi: [
     { targetId: 'mit_to_bit', reason: 'Đàn Thoát Thỏ & Chim Điện Nue quét sạch đội quân Minions và lẩn bóng áp sát.' },
@@ -126,12 +132,22 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   xi_beo: [
     { targetId: 'ninja', reason: 'Nhảy Đè & Xả Rắm tự động ngắm sau lưng lột sạch phân thân lẫn tàng hình.' },
     { targetId: 'volt', reason: 'Thể lực dồi dào chịu sốc điện tốt, Võ Mồm & Ngộ Độc cắt đứt tốc độ Kashimo.' },
-    { targetId: 'seraphina', reason: '5 lần dịch chuyển & Xả Rắm đẩy văng Thánh Nữ ra khỏi Thánh Địa hồi máu.' },
+    { targetId: 'seraphina', reason: '5 lần dịch chuyển & Xả Rắm đẩy văng Hana ra khỏi Thánh Địa hồi máu.' },
   ],
   goat: [
     { targetId: 'bo_chien_binh', reason: 'Chuyên ăn sạch Bãi Cỏ của Bò Chiến Binh để hồi máu ngược lại cực mạnh.' },
     { targetId: 'titan', reason: 'Cơ động áp đảo né Búa Tạ và húc đẩy lùi Titan cồng kềnh ra rìa đấu trường.' },
     { targetId: 'graviton', reason: 'Sơn Dương Húc bật văng khỏi trường trọng lực và hồi máu bền bỉ.' },
+  ],
+  banana_guy: [
+    { targetId: 'baoc', reason: 'Vỏ Chuối ngáng chân pha Lăn Lông Lốc và Giáp Vỏ Chuối phản choáng đòn cận chiến.' },
+    { targetId: 'titan', reason: 'Chuối Xanh giảm 70% sát thương Búa Tạ và Laser Sữa Chuối Lắc cấu rỉa mục tiêu chậm.' },
+    { targetId: 'kensei', reason: 'Vỏ Chuối & Laser Sữa Chuối Lắc phá thế Phản Đòn Kiếm Đạo dễ dàng.' },
+  ],
+  binh_tubi: [
+    { targetId: 'boomer', reason: 'Độ bật nhảy siêu cao và Laser Đỏ xuyên map trừng phạt mưa tên lửa & bẫy mìn.' },
+    { targetId: 'bo_chien_binh', reason: 'Sóng xung kích full map và combo nhảy Laser auto-aim phá thế tụ Beam Sữa.' },
+    { targetId: 'xi_beo', reason: 'Laser Đỏ xuyên tầm xa và Nộ Chiêu 3 gây Ngủ không hồi máu khắc chế hồi phục của Xị Béo.' },
   ],
 };
 

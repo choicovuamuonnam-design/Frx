@@ -74,11 +74,21 @@ export interface Projectile {
     | 'megumi_rabbit'
     | 'megumi_toad'
     | 'megumi_nue'
+    | 'megumi_elephant'
+    | 'megumi_serpent'
+    | 'megumi_ox'
     | 'food_proj'
     | 'fart_cloud'
     | 'goat_kid'
     | 'mouth_wave'
-    | 'shockwave';
+    | 'banana_proj'
+    | 'banana_splat'
+    | 'shockwave'
+    | 'binh_sleep_wave'
+    | 'ice_spike'
+    | 'ice_meteor'
+    | 'electric_tiger'
+    | 'electric_fire';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -90,7 +100,14 @@ export interface Projectile {
   burnDuration?: number;
   poisonDuration?: number;
   freezeDuration?: number;
+  postFreezeSlowDuration?: number;
+  sleepDuration?: number;
+  sleepNoHeal?: boolean;
   pullToOwner?: boolean;
+  grabThrow?: boolean;
+  homing?: boolean;
+  originX?: number;
+  guardBreak?: boolean;
   explodeRadius?: number;
   forceCrit?: boolean;
   reflectCount?: number;
@@ -98,6 +115,7 @@ export interface Projectile {
   sweepsEntities?: boolean;
   castId?: number;
   hitMinionIds?: string[];
+  tigerFireTick?: number;
 }
 
 export interface GroundZone {
@@ -116,7 +134,12 @@ export interface GroundZone {
     | 'lightning_warn'
     | 'delayed_bomb'
     | 'steve_block'
-    | 'gojo_blue';
+    | 'gojo_blue'
+    | 'banana_peel'
+    | 'jacob_ladder'
+    | 'hana_heal_aura'
+    | 'lightning_bolt_strike'
+    | 'uraume_frost_mist';
   x: number;
   y: number;
   radius: number;
@@ -128,6 +151,15 @@ export interface GroundZone {
   triggered?: boolean;
   hitTargets?: number;
   castId?: number;
+  guardBreak?: boolean;
+  isUltimate?: boolean;
+  followOwner?: boolean;
+  vx?: number;
+  freezeDuration?: number;
+  postFreezeSlowDuration?: number;
+  healPerSec?: number;
+  healTextAccum?: number;
+  hitMinionIds?: string[];
 }
 
 export interface BloodStain {
@@ -164,6 +196,7 @@ export interface MinionEntity {
   burnTimer?: number;
   burnDps?: number;
   freezeTimer?: number;
+  freezeEndSlowDuration?: number;
   timeStopTimer?: number;
   hitFlashTimer?: number;
   invulnTimer?: number;
@@ -177,9 +210,13 @@ export class ParticlePool {
   public projectiles: Projectile[];
   public bloodStains: BloodStain[];
   private maxParticles: number;
+  private particleCursor = 0;
+  public activeParticleCount = 0;
+  public activeTextCount = 0;
+  public activeStainCount = 0;
   public onEvent?: (ev: PoolCombatEvent) => void;
 
-  constructor(maxParticles = 420) {
+  constructor(maxParticles = 320) {
     this.maxParticles = maxParticles;
     this.particles = Array.from({ length: maxParticles }, () => ({
       active: false,
@@ -252,6 +289,10 @@ export class ParticlePool {
     for (const t of this.floatingTexts) t.active = false;
     for (const pr of this.projectiles) pr.active = false;
     for (const bs of this.bloodStains) bs.active = false;
+    this.activeParticleCount = 0;
+    this.activeTextCount = 0;
+    this.activeStainCount = 0;
+    this.particleCursor = 0;
   }
 
   public spawnParticle(
@@ -267,8 +308,10 @@ export class ParticlePool {
     angle = 0,
     spin = 0
   ): void {
-    for (let i = 0; i < this.maxParticles; i++) {
-      const p = this.particles[i];
+    if (this.activeParticleCount >= this.maxParticles) return;
+    for (let n = 0; n < this.maxParticles; n++) {
+      const idx = (this.particleCursor + n) % this.maxParticles;
+      const p = this.particles[idx];
       if (!p.active) {
         p.active = true;
         p.x = x;
@@ -284,6 +327,8 @@ export class ParticlePool {
         p.shape = shape;
         p.angle = angle;
         p.spin = spin;
+        this.activeParticleCount++;
+        this.particleCursor = (idx + 1) % this.maxParticles;
         return;
       }
     }
@@ -309,7 +354,8 @@ export class ParticlePool {
     }
     if (quality === 'potato') return;
     const mult = quality === 'low' ? 0.35 : quality === 'medium' ? 0.65 : 1;
-    const total = Math.max(1, Math.round(count * mult));
+    const loadThrottle = this.activeParticleCount > this.maxParticles * 0.72 ? 0.45 : 1;
+    const total = Math.max(1, Math.round(count * mult * loadThrottle));
     for (let i = 0; i < total; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = speedMin + Math.random() * (speedMax - speedMin);
@@ -354,6 +400,7 @@ export class ParticlePool {
         bs.ry = ry;
         bs.life = maxLife;
         bs.maxLife = maxLife;
+        this.activeStainCount++;
         return;
       }
       const r = bs.life / Math.max(0.1, bs.maxLife);
@@ -474,6 +521,7 @@ export class ParticlePool {
         t.life = isCrit ? 0.95 : 0.78;
         t.maxLife = t.life;
         t.isCrit = isCrit;
+        this.activeTextCount++;
         return;
       }
     }
@@ -489,7 +537,14 @@ export class ParticlePool {
         pr.burnDuration = undefined;
         pr.poisonDuration = undefined;
         pr.freezeDuration = undefined;
+        pr.postFreezeSlowDuration = undefined;
+        pr.sleepDuration = undefined;
+        pr.sleepNoHeal = false;
         pr.pullToOwner = false;
+        pr.grabThrow = false;
+        pr.homing = false;
+        pr.originX = undefined;
+        pr.guardBreak = false;
         pr.explodeRadius = undefined;
         pr.forceCrit = false;
         pr.reflectCount = 0;
@@ -497,6 +552,7 @@ export class ParticlePool {
         pr.sweepsEntities = false;
         pr.castId = undefined;
         pr.hitMinionIds = undefined;
+        pr.tigerFireTick = undefined;
         Object.assign(pr, cfg);
         pr.active = true;
         pr.hitTargets = 0;
@@ -507,39 +563,48 @@ export class ParticlePool {
   }
 
   public update(dt: number): void {
-    for (let i = 0; i < this.maxParticles; i++) {
-      const p = this.particles[i];
-      if (!p.active) continue;
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.active = false;
-        continue;
+    if (this.activeParticleCount > 0) {
+      for (let i = 0; i < this.maxParticles; i++) {
+        const p = this.particles[i];
+        if (!p.active) continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.active = false;
+          this.activeParticleCount = Math.max(0, this.activeParticleCount - 1);
+          continue;
+        }
+        p.vy += p.gravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.angle += p.spin * dt;
+        p.alpha = Math.max(0, p.life / p.maxLife);
       }
-      p.vy += p.gravity * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.angle += p.spin * dt;
-      p.alpha = Math.max(0, p.life / p.maxLife);
     }
 
-    for (let i = 0; i < this.floatingTexts.length; i++) {
-      const t = this.floatingTexts[i];
-      if (!t.active) continue;
-      t.life -= dt;
-      if (t.life <= 0) {
-        t.active = false;
-        continue;
+    if (this.activeTextCount > 0) {
+      for (let i = 0; i < this.floatingTexts.length; i++) {
+        const t = this.floatingTexts[i];
+        if (!t.active) continue;
+        t.life -= dt;
+        if (t.life <= 0) {
+          t.active = false;
+          this.activeTextCount = Math.max(0, this.activeTextCount - 1);
+          continue;
+        }
+        t.y += t.vy * dt;
+        t.vy *= 0.94;
       }
-      t.y += t.vy * dt;
-      t.vy *= 0.94;
     }
 
-    for (let i = 0; i < this.bloodStains.length; i++) {
-      const bs = this.bloodStains[i];
-      if (!bs.active) continue;
-      bs.life -= dt;
-      if (bs.life <= 0) {
-        bs.active = false;
+    if (this.activeStainCount > 0) {
+      for (let i = 0; i < this.bloodStains.length; i++) {
+        const bs = this.bloodStains[i];
+        if (!bs.active) continue;
+        bs.life -= dt;
+        if (bs.life <= 0) {
+          bs.active = false;
+          this.activeStainCount = Math.max(0, this.activeStainCount - 1);
+        }
       }
     }
   }

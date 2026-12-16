@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins } from 'lucide-react';
+import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink } from 'lucide-react';
 import { ACHIEVEMENTS } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -94,13 +94,17 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
 
 interface CreditsScreenProps {
   coins: number;
+  redeemedCodes: string[];
   onAddCoins: (amount: number) => void;
+  onRedeemCode: (code: string, reward: number) => void;
   onBack: () => void;
 }
 
 export const CreditsScreen: React.FC<CreditsScreenProps> = ({
   coins,
+  redeemedCodes,
   onAddCoins,
+  onRedeemCode,
   onBack,
 }) => {
   const [codeInput, setCodeInput] = useState('');
@@ -108,12 +112,25 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
 
   const handleSubmitCode = (e: React.FormEvent) => {
     e.preventDefault();
-    if (codeInput.trim() === 'minhdz') {
+    const raw = codeInput.trim();
+    const upper = raw.toUpperCase();
+    if (raw === 'minhdz') {
       soundEngine.unlock();
       soundEngine.playSfx('buy');
       onAddCoins(10000);
       setCodeInput('');
       setFeedback({ ok: true, text: '+10,000 Coins!' });
+    } else if (upper === 'UDP6') {
+      soundEngine.unlock();
+      if (redeemedCodes.includes('UDP6')) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: 'Mã UDP6 đã được sử dụng!' });
+        return;
+      }
+      soundEngine.playSfx('buy');
+      onRedeemCode('UDP6', 300);
+      setCodeInput('');
+      setFeedback({ ok: true, text: '+300 Vàng (UDP6)!' });
     } else {
       soundEngine.playSfx('click');
       setFeedback({ ok: false, text: 'Mã không đúng!' });
@@ -189,6 +206,30 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         </div>
       </div>
 
+      {/* Community CTA Card */}
+      <div className="bg-gradient-to-r from-sky-950/70 via-[#141824] to-indigo-950/60 border border-sky-500/40 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="font-display text-xl font-bold uppercase text-sky-300 flex items-center gap-2">
+            <Users className="w-5 h-5" />
+            Cộng đồng Frx Arena!
+          </div>
+          <p className="text-xs sm:text-sm text-slate-300">
+            Giao lưu, tìm kèo đấu Online, góp ý cập nhật và săn code mới cùng mọi người.
+          </p>
+        </div>
+        <a
+          href="https://zalo.me/g/qjvpzw0wjx7imjhcjkov"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => soundEngine.playSfx('click')}
+          className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors shadow-lg shadow-sky-500/20 shrink-0"
+        >
+          <Users className="w-4 h-4" />
+          Tham gia nhóm cộng đồng ngay!
+          <ExternalLink className="w-4 h-4" />
+        </a>
+      </div>
+
       <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 text-sm text-slate-300 flex flex-wrap items-center justify-between gap-4">
         <span>Made by minh.taybe</span>
 
@@ -200,8 +241,8 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
               setCodeInput(e.target.value);
               if (feedback) setFeedback(null);
             }}
-            placeholder="Nhập mã..."
-            className="flex-1 sm:flex-none sm:w-48 min-h-[42px] px-3 py-1.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-base sm:text-xs text-white placeholder:text-slate-500"
+            placeholder="Nhập mã (vd: UDP6)..."
+            className="flex-1 sm:flex-none sm:w-52 min-h-[42px] px-3 py-1.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-base sm:text-xs text-white placeholder:text-slate-500"
           />
           <button
             type="submit"

@@ -9,6 +9,7 @@ import { MissionsScreen } from './components/MissionsScreen';
 import { BattleArena } from './components/BattleArena';
 import { OnlineLobby } from './components/OnlineLobby';
 import { ComboHighlightModal } from './components/ComboHighlightModal';
+import { WhatsNewModal } from './components/WhatsNewModal';
 import { CHARACTERS } from './game/characters';
 import { loadSaveData, persistSaveData, STARTER_CHARACTER_IDS } from './game/storage';
 import { soundEngine } from './game/audio';
@@ -16,10 +17,16 @@ import { onlineClient } from './game/onlineClient';
 import {
   ACCESSORIES,
   ACHIEVEMENTS,
+  EMPTY_CHARACTER_UPGRADE_PROGRESS,
   getAccessoryUpgradeCost,
   getCharacterUpgradeCost,
+  getExpertWinsForChar,
+  hasAffordableAccessory,
+  hasAffordableCharacter,
+  isCharacterUpgradeMissionComplete,
   MAX_ACCESSORY_LEVEL,
   MAX_CHARACTER_LEVEL,
+  REQUIRED_EXPERT_WINS_TO_UNLOCK,
 } from './game/shopData';
 import {
   applyMatchToMissions,
@@ -112,6 +119,25 @@ export default function App() {
   );
   const [latestHighlights, setLatestHighlights] = useState<ComboHighlightClip[]>([]);
   const [showHighlightModal, setShowHighlightModal] = useState(false);
+  const [showWhatsNew, setShowWhatsNew] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const code = new URLSearchParams(window.location.search).get('room');
+      if (code && code.trim().length >= 4) return false;
+      return localStorage.getItem('chaos_arena_whats_new_v6') !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const closeWhatsNew = () => {
+    setShowWhatsNew(false);
+    try {
+      localStorage.setItem('chaos_arena_whats_new_v6', '1');
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   // Clean ?room= param from URL bar once read
   useEffect(() => {
@@ -245,6 +271,12 @@ export default function App() {
   const handleBuyCharacter = (charId: string, price: number) => {
     setSaveData((prev) => {
       if (prev.coins < price || prev.unlockedCharacters.includes(charId)) return prev;
+      if (
+        price > 0 &&
+        getExpertWinsForChar(prev.stats.expertWinsByChar, charId) < REQUIRED_EXPERT_WINS_TO_UNLOCK
+      ) {
+        return prev;
+      }
       const nextUnlocked = [...prev.unlockedCharacters, charId];
       const nextAch = [...prev.stats.unlockedAchievements];
       let bonusCoins = 0;
@@ -289,6 +321,15 @@ export default function App() {
       if (!prev.unlockedCharacters.includes(charId)) return prev;
       const currentLevel = Math.max(1, prev.characterLevels[charId] || 1);
       if (currentLevel >= MAX_CHARACTER_LEVEL) return prev;
+      if (
+        !isCharacterUpgradeMissionComplete(
+          charId,
+          currentLevel,
+          prev.stats.characterUpgradeProgress?.[charId]
+        )
+      ) {
+        return prev;
+      }
       const cost = getCharacterUpgradeCost(char, currentLevel);
       if (prev.coins < cost) return prev;
       return {
@@ -379,6 +420,9 @@ export default function App() {
   };
 
   const handleMatchFinishSave = (result: MatchResult) => {
+    if (result.mode === 'practice') {
+      return;
+    }
     if (result.highlights && result.highlights.length > 0) {
       setLatestHighlights(result.highlights);
     }
@@ -386,12 +430,44 @@ export default function App() {
       const nextAch = Array.from(
         new Set([...prev.stats.unlockedAchievements, ...result.unlockedAchievements])
       );
+      const isBotMode = result.mode === 'vs_bot' || result.mode === 'boss';
       const countBotProgress =
         result.mode !== 'local_1v1' &&
         result.mode !== 'online_host' &&
         result.mode !== 'online_guest' &&
         result.mode !== 'online_spectator' &&
         result.botDifficulty !== 'easy';
+      const nextExpertWins = { ...(prev.stats.expertWinsByChar || {}) };
+      if (
+        isBotMode &&
+        result.botDifficulty === 'expert' &&
+        result.winner === 'p1' &&
+        result.p2CharId
+      ) {
+        nextExpertWins[result.p2CharId] = (nextExpertWins[result.p2CharId] || 0) + 1;
+      }
+      const nextUpgradeProgress = { ...(prev.stats.characterUpgradeProgress || {}) };
+      if (isBotMode && result.botDifficulty !== 'easy' && result.p1CharId) {
+        const cur = nextUpgradeProgress[result.p1CharId] || EMPTY_CHARACTER_UPGRADE_PROGRESS;
+        const isWin = result.winner === 'p1';
+        const isHardPlus = result.botDifficulty === 'hard' || result.botDifficulty === 'expert';
+        nextUpgradeProgress[result.p1CharId] = {
+          winsNormalPlus: cur.winsNormalPlus + (isWin ? 1 : 0),
+          winsHardPlus: cur.winsHardPlus + (isWin && isHardPlus ? 1 : 0),
+          winsExpert: cur.winsExpert + (isWin && result.botDifficulty === 'expert' ? 1 : 0),
+          kills: cur.kills + (result.p1Stats.kills || 0),
+          damageDealt: cur.damageDealt + (result.p1Stats.damageDealt || 0),
+          skillsUsed: cur.skillsUsed + (result.p1Stats.skillsUsed || 0),
+          rageUsed: cur.rageUsed + (result.p1Stats.rageUsed || 0),
+          bestCombo: Math.max(cur.bestCombo, result.p1Stats.maxCombo || 0),
+          critsLanded: cur.critsLanded + (result.p1Stats.critsLanded || 0),
+          blocksLanded: cur.blocksLanded + (result.p1Stats.blocksLanded || 0),
+          flawlessHardPlus:
+            cur.flawlessHardPlus +
+            (isWin && isHardPlus && result.flawlessWin && result.p1Rounds >= 2 ? 1 : 0),
+          bossWins: cur.bossWins + (isWin && result.mode === 'boss' ? 1 : 0),
+        };
+      }
       return {
         ...prev,
         coins: prev.coins + result.coinsEarned,
@@ -406,6 +482,8 @@ export default function App() {
           totalCrits: prev.stats.totalCrits + (countBotProgress ? result.p1Stats.critsLanded : 0),
           totalCoinsEarned: prev.stats.totalCoinsEarned + result.coinsEarned,
           unlockedAchievements: nextAch,
+          expertWinsByChar: nextExpertWins,
+          characterUpgradeProgress: nextUpgradeProgress,
         },
         missions: applyMatchToMissions(prev.missions, result),
       };
@@ -566,6 +644,8 @@ export default function App() {
           coins={saveData.coins}
           unlockedCharacters={saveData.unlockedCharacters}
           characterLevels={saveData.characterLevels}
+          expertWinsByChar={saveData.stats.expertWinsByChar || {}}
+          characterUpgradeProgress={saveData.stats.characterUpgradeProgress || {}}
           unlockedAccessories={saveData.unlockedAccessories}
           accessoryLevels={saveData.accessoryLevels}
           equippedP1={saveData.equippedP1Accessories}
@@ -612,6 +692,7 @@ export default function App() {
       return (
         <CreditsScreen
           coins={saveData.coins}
+          redeemedCodes={saveData.redeemedCodes || []}
           onAddCoins={(amount) =>
             setSaveData((prev) => ({
               ...prev,
@@ -622,18 +703,45 @@ export default function App() {
               },
             }))
           }
+          onRedeemCode={(code, reward) =>
+            setSaveData((prev) => {
+              const prevCodes = prev.redeemedCodes || [];
+              if (prevCodes.includes(code)) return prev;
+              return {
+                ...prev,
+                coins: prev.coins + reward,
+                redeemedCodes: [...prevCodes, code],
+                stats: {
+                  ...prev.stats,
+                  totalCoinsEarned: prev.stats.totalCoinsEarned + reward,
+                },
+              };
+            })
+          }
           onBack={() => setScreen('menu')}
         />
       );
     }
 
+    const hasAffordableShopItem =
+      hasAffordableCharacter(
+        saveData.coins,
+        saveData.unlockedCharacters,
+        CHARACTERS,
+        saveData.stats.expertWinsByChar || {}
+      ) ||
+      hasAffordableAccessory(saveData.coins, saveData.unlockedAccessories);
+
     return (
       <MainMenu
         coins={saveData.coins}
         claimableMissionsCount={countClaimableMissions(saveData.missions)}
+        hasAffordableShopItem={hasAffordableShopItem}
+        showcasePaused={showWhatsNew || showHighlightModal}
         soundEnabled={saveData.settings.soundEnabled}
         latestHighlightsCount={latestHighlights.length}
         onOpenHighlights={() => setShowHighlightModal(true)}
+        onOpenWhatsNew={() => setShowWhatsNew(true)}
         onToggleSound={handleToggleSound}
         onNavigate={setScreen}
       />
@@ -643,6 +751,15 @@ export default function App() {
   return (
     <ErrorBoundary onResetScreen={() => setScreen('menu')}>
       {renderScreen()}
+      {showWhatsNew && screen !== 'battle' && (
+        <WhatsNewModal
+          onClose={closeWhatsNew}
+          onGoToCredits={() => {
+            closeWhatsNew();
+            setScreen('credits');
+          }}
+        />
+      )}
       {showHighlightModal && latestHighlights.length > 0 && (
         <ComboHighlightModal
           clips={latestHighlights}

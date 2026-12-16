@@ -110,6 +110,8 @@ const ALLOWED_CHARS = new Set([
   'megumi',
   'xi_beo',
   'goat',
+  'banana_guy',
+  'binh_tubi',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -126,6 +128,11 @@ const ALLOWED_ACCESSORIES = new Set([
   'acc_thorn_cloak',
   'acc_crit_crown',
   'acc_spirit_core',
+  'acc_cursed_seal',
+  'acc_armor_breaker',
+  'acc_assassin_dagger',
+  'acc_arcane_orb',
+  'acc_war_horn',
 ]);
 
 const ALLOWED_MAPS = new Set([

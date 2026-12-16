@@ -12,6 +12,7 @@ import {
   Wifi,
   WifiOff,
   Film,
+  Zap,
 } from 'lucide-react';
 import { GameEngine } from '../game/engine';
 import { getCharacterById } from '../game/characters';
@@ -370,7 +371,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     {onlineNames ? `${onlineNames.hostName} (${hud.p1.name})` : hud.p1.name}
                   </span>
                   <div className="flex gap-0.5 sm:gap-1 shrink-0">
-                    {(() => {
+                    {hud.mode !== 'practice' && (() => {
                       const roundsNeeded = Math.floor(hud.totalRounds / 2) + 1;
                       if (roundsNeeded > 6) {
                         return (
@@ -455,7 +456,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 ))}
                 {hud.p1.milkCharge > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-400 text-sky-200 font-mono-num">
-                    Beam: {Math.round((hud.p1.milkCharge / 3) * 100)}%
+                    Beam: {Math.round((hud.p1.milkCharge / 2) * 100)}%
                   </span>
                 )}
                 {hud.p1.copiedSkillName && (
@@ -471,6 +472,21 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {hud.p1.adaptedSkillNames.length > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
                     Adapted: {hud.p1.adaptedSkillNames[0]}
+                  </span>
+                )}
+                {hud.p1.id === 'binh_tubi' && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded border font-mono-num font-bold ${
+                      hud.p1.binhAnalyzeReady
+                        ? 'bg-rose-950 border-rose-400 text-rose-200'
+                        : 'bg-slate-900/90 border-cyan-500/60 text-cyan-200'
+                    }`}
+                  >
+                    {hud.p1.binhAnalyzeReady
+                      ? hud.p1.binhReflectedSkillName
+                        ? `PHẢN: ${hud.p1.binhReflectedSkillName}`
+                        : 'PHẢN CHIÊU (36/36)'
+                      : `Phân tích: ${hud.p1.binhAnalyzeHits ?? 0}/36`}
                   </span>
                 )}
               </div>
@@ -520,8 +536,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     : 'border-2 px-3 py-1.5 min-w-[92px]'
                 }`}
               >
-                <div className={`uppercase tracking-wider text-slate-400 ${compactHud ? 'text-[8px] sm:text-[9px]' : 'text-[10px]'}`}>
-                  R{hud.currentRound}/{hud.totalRounds}
+                <div className={`uppercase tracking-wider ${hud.mode === 'practice' ? 'text-emerald-400 font-bold' : 'text-slate-400'} ${compactHud ? 'text-[8px] sm:text-[9px]' : 'text-[10px]'}`}>
+                  {hud.mode === 'practice' ? 'LUYỆN TẬP' : `R${hud.currentRound}/${hud.totalRounds}`}
                 </div>
                 <div
                   className={`font-mono-num font-extrabold text-white leading-none my-0.5 ${
@@ -530,24 +546,58 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 >
                   {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
                 </div>
+                {hud.mode === 'practice' ? (
+                  <div className="pt-0.5 mt-0.5 border-t border-slate-700/80 text-[9px] sm:text-[10px] font-bold text-emerald-300">
+                    COMBO LAB
+                  </div>
+                ) : (
+                  <div
+                    className={`flex items-center justify-center gap-1 pt-0.5 mt-0.5 border-t border-slate-700/80 font-mono-num font-extrabold leading-none ${
+                      compactHud ? 'text-[11px] sm:text-xs' : 'text-sm md:text-base pt-1 mt-1 gap-1.5'
+                    }`}
+                  >
+                    <span className="text-red-400">{hud.p1.roundsWon}</span>
+                    <span className="text-slate-500 text-[10px]">-</span>
+                    <span className="text-blue-400">{hud.p2.roundsWon}</span>
+                  </div>
+                )}
+              </div>
+              {hud.mode !== 'practice' && (
                 <div
-                  className={`flex items-center justify-center gap-1 pt-0.5 mt-0.5 border-t border-slate-700/80 font-mono-num font-extrabold leading-none ${
-                    compactHud ? 'text-[11px] sm:text-xs' : 'text-sm md:text-base pt-1 mt-1 gap-1.5'
+                  className={`flex items-center gap-1 rounded bg-slate-900/85 border border-slate-700 font-medium whitespace-nowrap ${
+                    compactHud ? 'px-1.5 py-0 text-[9px]' : 'px-2 py-0.5 text-[10px]'
                   }`}
                 >
-                  <span className="text-red-400">{hud.p1.roundsWon}</span>
-                  <span className="text-slate-500 text-[10px]">-</span>
-                  <span className="text-blue-400">{hud.p2.roundsWon}</span>
+                  <Cloud className={compactHud ? 'w-2.5 h-2.5' : 'w-3 h-3'} style={{ color: weatherMeta.color }} />
+                  <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
                 </div>
-              </div>
-              <div
-                className={`flex items-center gap-1 rounded bg-slate-900/85 border border-slate-700 font-medium whitespace-nowrap ${
-                  compactHud ? 'px-1.5 py-0 text-[9px]' : 'px-2 py-0.5 text-[10px]'
-                }`}
-              >
-                <Cloud className={compactHud ? 'w-2.5 h-2.5' : 'w-3 h-3'} style={{ color: weatherMeta.color }} />
-                <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
-              </div>
+              )}
+              {hud.mode === 'practice' && (
+                <div className="pointer-events-auto flex items-center gap-1 flex-wrap justify-center">
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      engineRef.current?.resetPracticeDummy();
+                    }}
+                    className="px-2 py-1 rounded bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-200 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap"
+                    title="Đặt lại Dummy 4.000 HP về vị trí tập"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset Dummy
+                  </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('rage');
+                      engineRef.current?.fillPracticeRage();
+                    }}
+                    className="px-2 py-1 rounded bg-amber-950/90 hover:bg-amber-900 border border-amber-500/60 text-amber-200 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap"
+                    title="Làm đầy 100% Nộ và hồi toàn bộ chiêu"
+                  >
+                    <Zap className="w-3 h-3" />
+                    Max Nộ / 0 CD
+                  </button>
+                </div>
+              )}
               {isOnline && (
                 <div
                   className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
@@ -635,7 +685,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </span>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <div className="flex gap-0.5 sm:gap-1 shrink-0">
-                    {(() => {
+                    {hud.mode !== 'practice' && (() => {
                       const roundsNeeded = Math.floor(hud.totalRounds / 2) + 1;
                       if (roundsNeeded > 6) {
                         return (
@@ -659,8 +709,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       BOSS
                     </span>
                   )}
+                  {hud.mode === 'practice' && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-600/30 border border-emerald-400/70 text-emerald-300 text-[9px] sm:text-[10px] font-extrabold uppercase shrink-0">
+                      DUMMY
+                    </span>
+                  )}
                   <span
-                    className={`${hud.mode === 'boss' ? 'text-orange-300' : 'text-blue-400'} uppercase font-display tracking-wide truncate ${
+                    className={`${
+                      hud.mode === 'boss'
+                        ? 'text-orange-300'
+                        : hud.mode === 'practice'
+                          ? 'text-emerald-300'
+                          : 'text-blue-400'
+                    } uppercase font-display tracking-wide truncate ${
                       compactHud ? 'text-xs sm:text-sm md:text-base' : 'text-base md:text-xl'
                     }`}
                   >
@@ -729,7 +790,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 ))}
                 {hud.p2.milkCharge > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-400 text-sky-200 font-mono-num">
-                    Beam: {Math.round((hud.p2.milkCharge / 3) * 100)}%
+                    Beam: {Math.round((hud.p2.milkCharge / 2) * 100)}%
                   </span>
                 )}
                 {hud.p2.copiedSkillName && (
@@ -745,6 +806,21 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {hud.p2.adaptedSkillNames.length > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
                     Adapted: {hud.p2.adaptedSkillNames[0]}
+                  </span>
+                )}
+                {hud.p2.id === 'binh_tubi' && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded border font-mono-num font-bold ${
+                      hud.p2.binhAnalyzeReady
+                        ? 'bg-rose-950 border-rose-400 text-rose-200'
+                        : 'bg-slate-900/90 border-cyan-500/60 text-cyan-200'
+                    }`}
+                  >
+                    {hud.p2.binhAnalyzeReady
+                      ? hud.p2.binhReflectedSkillName
+                        ? `PHẢN: ${hud.p2.binhReflectedSkillName}`
+                        : 'PHẢN CHIÊU (36/36)'
+                      : `Phân tích: ${hud.p2.binhAnalyzeHits ?? 0}/36`}
                   </span>
                 )}
               </div>
