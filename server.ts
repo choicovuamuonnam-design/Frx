@@ -5,6 +5,8 @@ import fs from 'fs';
 import path from 'path';
 import { Server } from 'socket.io';
 import type { Socket } from 'socket.io';
+import { loadDb } from './server/db';
+import { getPresenceStats, setupSocial } from './server/social';
 
 type WeatherType =
   | 'sunny'
@@ -63,6 +65,16 @@ interface RoomRules {
   weatherEffectsEnabled: boolean;
 }
 
+interface ServerChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderRole: OnlineRole;
+  senderTeam: OnlineTeamSlot;
+  text: string;
+  timestamp: number;
+}
+
 interface RoomInternal {
   code: string;
   roomName: string;
@@ -81,9 +93,10 @@ interface RoomInternal {
   lastInputSeqByMember: Map<string, number>;
   lastSnapshotTick: number;
   lastSnapshot: unknown | null;
+  chatHistory: ServerChatMessage[];
 }
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT) || 3000;
 const ROOM_IDLE_TTL_MS = 15 * 60 * 1000;
 const RECONNECT_GRACE_MS = 20 * 1000;
 
@@ -92,12 +105,10 @@ const ALLOWED_CHARS = new Set([
   'baoc',
   'ninja',
   'bo_chien_binh',
-  'mit_to_bit',
   'mahoraga',
   'pyra',
   'glacius',
   'volt',
-  'titan',
   'seraphina',
   'graviton',
   'boomer',
@@ -112,6 +123,8 @@ const ALLOWED_CHARS = new Set([
   'goat',
   'banana_guy',
   'binh_tubi',
+  'chou',
+  'goku',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -143,6 +156,9 @@ const ALLOWED_MAPS = new Set([
   'space',
   'volcano',
   'snowpeak',
+  'sky_sanctum',
+  'cyber_express',
+  'titan_foundry',
 ]);
 
 const ALLOWED_WEATHERS = new Set([
@@ -177,25 +193,27 @@ const CONTROL_ACTIONS: ControlAction[] = [
 
 const rooms = new Map<string, RoomInternal>();
 const socketToRoom = new Map<string, { code: string; memberId: string }>();
-const rateBuckets = new Map<string, number[]>();
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function checkRateLimit(socketId: string, bucket: string, maxCount: number, windowMs: number): boolean {
   const key = `${socketId}:${bucket}`;
   const now = Date.now();
-  const list = rateBuckets.get(key) || [];
-  const filtered = list.filter((t) => now - t < windowMs);
-  if (filtered.length >= maxCount) {
-    rateBuckets.set(key, filtered);
+  const entry = rateBuckets.get(key);
+  if (!entry || now >= entry.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxCount) {
     return false;
   }
-  filtered.push(now);
-  rateBuckets.set(key, filtered);
+  entry.count += 1;
   return true;
 }
 
 function clearSocketRates(socketId: string): void {
+  const prefix = `${socketId}:`;
   for (const key of rateBuckets.keys()) {
-    if (key.startsWith(`${socketId}:`)) {
+    if (key.startsWith(prefix)) {
       rateBuckets.delete(key);
     }
   }
@@ -562,19 +580,53 @@ function validateMatchReady(room: RoomInternal): { ok: boolean; error?: string }
 }
 
 async function startServer() {
+  loadDb();
+
   const app = express();
   app.use(express.json({ limit: '16kb' }));
 
   const httpServer = http.createServer(app);
+  httpServer.on('connection', (tcpSocket) => {
+    tcpSocket.setNoDelay(true);
+    tcpSocket.setKeepAlive(true, 10000);
+  });
+
   const io = new Server(httpServer, {
     cors: { origin: true, credentials: true },
+    transports: ['websocket', 'polling'],
+    allowUpgrades: true,
+    upgradeTimeout: 5000,
+    perMessageDeflate: false,
+    httpCompression: false,
     pingInterval: 10000,
     pingTimeout: 8000,
     maxHttpBufferSize: 512 * 1024,
   });
 
+  setupSocial(io, {
+    getRoomInfo: (socketId) => {
+      const membership = socketToRoom.get(socketId);
+      if (!membership) return null;
+      const room = rooms.get(membership.code);
+      if (!room) return null;
+      return {
+        code: room.code,
+        roomName: room.roomName,
+        status: room.status,
+        memberCount: 1 + room.members.length,
+        maxPlayers: room.maxPlayers,
+      };
+    },
+  });
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, activeRooms: rooms.size });
+    const stats = getPresenceStats();
+    res.json({
+      ok: true,
+      activeRooms: rooms.size,
+      online: stats.online,
+      accounts: stats.accounts,
+    });
   });
 
   io.on('connection', (socket) => {
@@ -643,6 +695,7 @@ async function startServer() {
         lastInputSeqByMember: new Map(),
         lastSnapshotTick: -1,
         lastSnapshot: null,
+        chatHistory: [],
       };
 
       rooms.set(code, room);
@@ -650,7 +703,7 @@ async function startServer() {
       socket.join(code);
 
       const state = toPublicRoom(room);
-      ack?.({ ok: true, role: 'host', memberId, playerToken: token, room: state });
+      ack?.({ ok: true, role: 'host', memberId, playerToken: token, room: state, chatHistory: [] });
       socket.emit('room:state', state);
       broadcastPublicRooms(io);
     });
@@ -733,6 +786,7 @@ async function startServer() {
         playerToken: token,
         room: state,
         lastSnapshot: room.status === 'playing' ? room.lastSnapshot : null,
+        chatHistory: room.chatHistory,
       });
       io.to(code).emit('room:state', state);
       broadcastPublicRooms(io);
@@ -777,6 +831,7 @@ async function startServer() {
         memberId: matched.id,
         room: state,
         lastSnapshot: room.status === 'playing' ? room.lastSnapshot : null,
+        chatHistory: room.chatHistory,
       });
       io.to(code).emit('room:state', state);
       if (matched.role !== 'spectator') {
@@ -1000,9 +1055,9 @@ async function startServer() {
       ack?.({ ok: true, room: pub });
     });
 
-    // 6d. Lobby & Spectator Chat
+    // 6d. Lobby, In-Match & Spectator Chat
     socket.on('room:chat', (payload: unknown) => {
-      if (!checkRateLimit(socket.id, 'room_chat', 10, 8000)) return;
+      if (!checkRateLimit(socket.id, 'room_chat', 16, 8000)) return;
       const membership = socketToRoom.get(socket.id);
       if (!membership) return;
       const room = rooms.get(membership.code);
@@ -1011,17 +1066,25 @@ async function startServer() {
       if (!player) return;
 
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
-      const text = sanitizeName(p.text, '', 140);
+      const rawText = typeof p.text === 'string' ? p.text : '';
+      const text = rawText.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 200);
       if (!text) return;
 
       touchRoom(room);
-      io.to(room.code).emit('room:chat', {
+      const msg: ServerChatMessage = {
         id: crypto.randomUUID().slice(0, 8),
+        senderId: player.id,
         senderName: player.name,
         senderRole: player.role,
+        senderTeam: player.team,
         text,
         timestamp: Date.now(),
-      });
+      };
+      room.chatHistory.push(msg);
+      if (room.chatHistory.length > 50) {
+        room.chatHistory.splice(0, room.chatHistory.length - 50);
+      }
+      io.to(room.code).emit('room:chat', msg);
     });
 
     // 7. Host starts 3-second countdown
@@ -1134,7 +1197,7 @@ async function startServer() {
 
     // 10. Any seated non-host player sends battle input -> validated & tagged with authoritative fighterIndex -> forwarded to Host
     socket.on('battle:input', (payload: unknown) => {
-      if (!checkRateLimit(socket.id, 'battle_input', 45, 1000)) return;
+      if (!checkRateLimit(socket.id, 'battle_input', 120, 1000)) return;
       const membership = socketToRoom.get(socket.id);
       if (!membership) return;
       const room = rooms.get(membership.code);
@@ -1172,7 +1235,7 @@ async function startServer() {
 
     // 11. Host sends authoritative battle snapshot (2..8 fighters) -> broadcast to Guests AND Spectators
     socket.on('battle:snapshot', (payload: unknown) => {
-      if (!checkRateLimit(socket.id, 'battle_snapshot', 40, 1000)) return;
+      if (!checkRateLimit(socket.id, 'battle_snapshot', 80, 1000)) return;
       const membership = socketToRoom.get(socket.id);
       if (!membership) return;
       const room = rooms.get(membership.code);
@@ -1306,7 +1369,8 @@ async function startServer() {
     }
   }, 30000);
 
-  if (process.env.NODE_ENV !== 'production') {
+  const isDev = process.argv.includes('--dev');
+  if (isDev) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

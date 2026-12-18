@@ -88,7 +88,13 @@ export interface Projectile {
     | 'ice_spike'
     | 'ice_meteor'
     | 'electric_tiger'
-    | 'electric_fire';
+    | 'electric_fire'
+    | 'tanjiro_water_dragon'
+    | 'tanjiro_fire_dragon'
+    | 'chou_crescent'
+    | 'chou_mini_moon'
+    | 'goku_kameha'
+    | 'goku_platform';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -116,6 +122,10 @@ export interface Projectile {
   castId?: number;
   hitMinionIds?: string[];
   tigerFireTick?: number;
+  wavePhase?: number;
+  waveAmp?: number;
+  baseY?: number;
+  miniMoonCount?: number;
 }
 
 export interface GroundZone {
@@ -175,7 +185,7 @@ export interface BloodStain {
 export interface MinionEntity {
   id: string;
   ownerIndex: number;
-  kind: 'shadow_clone' | 'brown_minion';
+  kind: 'shadow_clone';
   x: number;
   y: number;
   vx: number;

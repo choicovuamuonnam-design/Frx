@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { getAuthToken } from './authToken';
 import {
   MatchResult,
   NetBattleSnapshot,
@@ -20,6 +21,7 @@ export interface OnlineConnectionSnapshot {
   memberId: string | null;
   room: OnlineRoomState | null;
   publicRooms: PublicRoomSummary[];
+  chatMessages: OnlineChatMessage[];
   error: string | null;
 }
 
@@ -50,6 +52,7 @@ type AckResponse = {
   room?: OnlineRoomState;
   rooms?: PublicRoomSummary[];
   lastSnapshot?: NetBattleSnapshot | null;
+  chatHistory?: OnlineChatMessage[];
 };
 
 class OnlineClientService {
@@ -62,18 +65,31 @@ class OnlineClientService {
     memberId: null,
     room: null,
     publicRooms: [],
+    chatMessages: [],
     error: null,
   };
   private playerToken: string | null = null;
   private lastSnapshotCache: NetBattleSnapshot | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pingInFlight = false;
+  private pingSamples: number[] = [];
   private stateListeners = new Set<(s: OnlineConnectionSnapshot) => void>();
 
   private emitState(): void {
-    const snap = { ...this.state };
+    const snap = {
+      ...this.state,
+      chatMessages: [...this.state.chatMessages],
+    };
     for (const cb of this.stateListeners) {
       cb(snap);
     }
+  }
+
+  private appendRoomChat(msg: OnlineChatMessage): void {
+    if (!msg || !msg.id) return;
+    if (this.state.chatMessages.some((m) => m.id === msg.id)) return;
+    this.state.chatMessages = [...this.state.chatMessages.slice(-59), msg];
+    this.emitState();
   }
 
   private resolveRoleFromRoom(room: OnlineRoomState): OnlineRole {
@@ -117,26 +133,62 @@ class OnlineClientService {
       return this.socket;
     }
 
-    const serverUrl = import.meta.env.VITE_SERVER_URL?.trim();
     const socketOptions = {
       transports: ['websocket', 'polling'],
+      upgrade: true,
+      rememberUpgrade: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
-      reconnectionDelay: 500,
-      reconnectionDelayMax: 3000,
+      reconnectionDelay: 400,
+      reconnectionDelayMax: 2500,
+      timeout: 8000,
+      auth: (cb: (data: Record<string, unknown>) => void) => {
+        const token = getAuthToken();
+        cb(token ? { token } : {});
+      },
     };
 
-    const socket = serverUrl
-      ? io(serverUrl.replace(/\/+$/, ''), socketOptions)
-      : io(socketOptions);
+    const socket = io(socketOptions);
     this.socket = socket;
+
+    const measurePing = () => {
+      if (!this.socket?.connected || this.pingInFlight) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.pingInFlight = true;
+      const sentPerf = performance.now();
+      const timeoutId = setTimeout(() => {
+        this.pingInFlight = false;
+      }, 4500);
+
+      this.socket.emit('net:ping', Date.now(), () => {
+        clearTimeout(timeoutId);
+        this.pingInFlight = false;
+        if (typeof document !== 'undefined' && document.hidden) return;
+        const rtt = Math.max(1, Math.round(performance.now() - sentPerf));
+        // Ignore single extreme timer wake-up outliers if we have an established baseline,
+        // otherwise keep recent median of 3 samples so one canvas frame doesn't cause fake 100-900ms spikes.
+        this.pingSamples.push(rtt);
+        if (this.pingSamples.length > 3) {
+          this.pingSamples.shift();
+        }
+        const sorted = [...this.pingSamples].sort((a, b) => a - b);
+        const median = sorted[Math.floor(sorted.length / 2)];
+        if (this.state.pingMs !== median) {
+          this.state.pingMs = median;
+          this.emitState();
+        }
+      });
+    };
 
     socket.on('connect', () => {
       const wasInRoom = Boolean(this.state.room?.code && this.playerToken);
+      this.pingInFlight = false;
+      this.pingSamples = [];
       this.state.connected = true;
       this.state.reconnecting = false;
       this.state.error = null;
       this.emitState();
+      measurePing();
 
       socket.emit('room:list_public', {}, (listRes: AckResponse) => {
         if (listRes?.ok && Array.isArray(listRes.rooms)) {
@@ -155,6 +207,9 @@ class OnlineClientService {
               this.state.room = res.room;
               this.state.role = res.role || this.resolveRoleFromRoom(res.room);
               this.state.error = null;
+              if (Array.isArray(res.chatHistory)) {
+                this.state.chatMessages = res.chatHistory.slice(-60);
+              }
               if (res.lastSnapshot) {
                 this.lastSnapshotCache = res.lastSnapshot;
               }
@@ -199,6 +254,10 @@ class OnlineClientService {
       this.emitState();
     });
 
+    socket.on('room:chat', (msg: OnlineChatMessage) => {
+      this.appendRoomChat(msg);
+    });
+
     socket.on('battle:snapshot', (snap: NetBattleSnapshot) => {
       this.lastSnapshotCache = snap;
     });
@@ -208,14 +267,7 @@ class OnlineClientService {
     });
 
     if (!this.pingTimer) {
-      this.pingTimer = setInterval(() => {
-        if (!this.socket?.connected) return;
-        const sentAt = performance.now();
-        this.socket.emit('net:ping', Date.now(), () => {
-          this.state.pingMs = Math.max(1, Math.round(performance.now() - sentAt));
-          this.emitState();
-        });
-      }, 3000);
+      this.pingTimer = setInterval(measurePing, 2500);
     }
 
     return socket;
@@ -256,6 +308,7 @@ class OnlineClientService {
     this.state.role = null;
     this.state.memberId = null;
     this.state.room = null;
+    this.state.chatMessages = [];
     this.state.reconnecting = false;
     this.emitState();
   }
@@ -291,6 +344,7 @@ class OnlineClientService {
           this.state.memberId = res.memberId || res.room.host.id;
           this.state.role = 'host';
           this.state.room = res.room;
+          this.state.chatMessages = Array.isArray(res.chatHistory) ? res.chatHistory.slice(-60) : [];
           this.state.error = null;
           this.emitState();
         }
@@ -315,6 +369,7 @@ class OnlineClientService {
           this.state.memberId = res.memberId || null;
           this.state.role = res.role || this.resolveRoleFromRoom(res.room);
           this.state.room = res.room;
+          this.state.chatMessages = Array.isArray(res.chatHistory) ? res.chatHistory.slice(-60) : [];
           this.state.error = null;
           this.lastSnapshotCache = res.lastSnapshot || null;
           this.emitState();

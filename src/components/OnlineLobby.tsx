@@ -34,9 +34,10 @@ import {
   PeerLeftNotice,
   RoomClosedNotice,
 } from '../game/onlineClient';
+import { socialClient } from '../game/socialClient';
+import { copyTextToClipboard } from '../game/clipboard';
 import {
   GameSettings,
-  OnlineChatMessage,
   OnlineRoomRules,
   OnlineTeamSize,
   OnlineTeamSlot,
@@ -76,12 +77,15 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 }) => {
   const [conn, setConn] = useState<OnlineConnectionSnapshot>(() => onlineClient.getState());
   const [playerName, setPlayerName] = useState<string>(() => {
+    const authUser = socialClient.getState().user;
+    if (authUser?.username) return authUser.username;
     try {
       return localStorage.getItem('frx_online_name') || 'Chiến Binh';
     } catch {
       return 'Chiến Binh';
     }
   });
+  const manualNameEditedRef = useRef(false);
   const [roomName, setRoomName] = useState<string>('');
   const [visibility, setVisibility] = useState<RoomVisibility>('public');
   const [teamSize, setTeamSize] = useState<OnlineTeamSize>(1);
@@ -116,7 +120,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'warn'; text: string } | null>(null);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
-  const [chatMessages, setChatMessages] = useState<OnlineChatMessage[]>([]);
+  const [copyFallback, setCopyFallback] = useState<{ kind: 'code' | 'link'; value: string } | null>(null);
   const [chatInput, setChatInput] = useState('');
   const autoJoinTriedRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -124,6 +128,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   useEffect(() => {
     onlineClient.ensureConnected();
     const unsubState = onlineClient.subscribeState(setConn);
+    const unsubSocial = socialClient.subscribe((snap) => {
+      if (snap.user?.username && !manualNameEditedRef.current && !onlineClient.getState().room) {
+        setPlayerName(snap.user.username);
+      }
+    });
 
     const unsubPeerDisc = onlineClient.onEvent<PeerDisconnectNotice>(
       'room:peer_disconnected',
@@ -145,20 +154,15 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
     const unsubClosed = onlineClient.onEvent<RoomClosedNotice>('room:closed', (c) => {
       setNotice({ type: 'error', text: c.message });
-      setChatMessages([]);
-    });
-
-    const unsubChat = onlineClient.onEvent<OnlineChatMessage>('room:chat', (msg) => {
-      setChatMessages((prev) => [...prev.slice(-59), msg]);
     });
 
     return () => {
       unsubState();
+      unsubSocial();
       unsubPeerDisc();
       unsubPeerReconn();
       unsubPeerLeft();
       unsubClosed();
-      unsubChat();
     };
   }, []);
 
@@ -169,12 +173,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   }, [conn.connected, conn.room]);
 
   useEffect(() => {
-    setChatMessages([]);
-  }, [conn.room?.code]);
-
-  useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages.length]);
+  }, [conn.chatMessages.length]);
 
   // Auto-join once when opened from an ?room=CODE invite link
   useEffect(() => {
@@ -193,6 +193,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   }, [initialJoinCode, conn.connected, conn.room]);
 
   const persistName = (name: string) => {
+    manualNameEditedRef.current = true;
     setPlayerName(name);
     try {
       localStorage.setItem('frx_online_name', name);
@@ -207,7 +208,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     setBusy(true);
     setNotice(null);
     const res = await onlineClient.createRoom({
-      name: playerName.trim() || 'Player 1',
+      name: playerName.trim() || socialClient.getState().user?.username || 'Player 1',
       roomName: roomName.trim() || undefined,
       visibility,
       maxPlayers: Math.max(maxPlayers, teamSize * 2),
@@ -246,7 +247,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     setNotice(null);
     const res = await onlineClient.joinRoom({
       code: clean,
-      name: playerName.trim() || 'Chiến Binh',
+      name: playerName.trim() || socialClient.getState().user?.username || 'Chiến Binh',
       characterId: selectedCharId,
       characterLevel: Math.max(1, characterLevels[selectedCharId] || 1),
       accessories: selectedAccessories,
@@ -281,13 +282,19 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   };
 
   const handleCopy = async (kind: 'code' | 'link', value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
+    soundEngine.playSfx('click');
+    const copied = await copyTextToClipboard(value);
+    if (copied) {
+      setCopyFallback(null);
       setCopiedType(kind);
-      soundEngine.playSfx('click');
-      setTimeout(() => setCopiedType(null), 1800);
-    } catch {
-      setNotice({ type: 'info', text: `Sao chép: ${value}` });
+      setTimeout(() => setCopiedType((prev) => (prev === kind ? null : prev)), 1800);
+    } else {
+      setCopiedType(null);
+      setCopyFallback({ kind, value });
+      setNotice({
+        type: 'info',
+        text: `Trình duyệt chặn tự động sao chép — hãy chọn khung bên dưới để sao chép ${kind === 'code' ? 'Mã phòng' : 'Link mời'}.`,
+      });
     }
   };
 
@@ -695,7 +702,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const guestChar = room.guest ? getCharacterById(room.guest.characterId) : null;
   const totalInRoom = 1 + room.members.length;
   const inviteUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}?room=${room.code}` : `?room=${room.code}`;
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}?room=${room.code}`
+      : `?room=${room.code}`;
   const canStart =
     isHost &&
     teamRed.length >= 1 &&
@@ -754,28 +763,31 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
           <div className="px-3 py-1.5 bg-[#0B0D14] border border-amber-500/40 rounded-lg flex items-center gap-2">
             <span className="text-[11px] text-slate-400 uppercase font-semibold">Mã</span>
-            <span className="font-mono-num text-base font-extrabold tracking-widest text-amber-300">
+            <span className="font-mono-num text-base font-extrabold tracking-widest text-amber-300 select-all">
               {room.code}
             </span>
             <button
+              type="button"
               onClick={() => handleCopy('code', room.code)}
-              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold flex items-center gap-1"
               title="Sao chép mã phòng"
             >
               <Copy className="w-3.5 h-3.5" />
+              <span>{copiedType === 'code' ? 'Đã chép!' : 'Chép'}</span>
             </button>
           </div>
 
           <button
+            type="button"
             onClick={() => handleCopy('link', inviteUrl)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 rounded-lg text-xs font-semibold"
+            className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-xs font-semibold transition-colors ${
+              copiedType === 'link'
+                ? 'bg-emerald-600/25 border-emerald-400/60 text-emerald-200'
+                : 'bg-sky-600/20 hover:bg-sky-600/30 border-sky-500/40 text-sky-200'
+            }`}
           >
             <Link2 className="w-3.5 h-3.5" />
-            {copiedType === 'link'
-              ? 'Đã sao chép Link!'
-              : copiedType === 'code'
-                ? 'Đã sao chép Mã!'
-                : 'Link mời'}
+            {copiedType === 'link' ? 'Đã sao chép Link!' : 'Link mời'}
           </button>
 
           <div
@@ -818,6 +830,29 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           )}
         </div>
       </header>
+
+      {copyFallback && (
+        <div className="p-3 rounded-xl border border-sky-500/40 bg-[#141824] flex flex-wrap items-center gap-2.5">
+          <span className="text-xs font-semibold text-sky-300 shrink-0">
+            {copyFallback.kind === 'code' ? 'Mã mời:' : 'Link mời:'}
+          </span>
+          <input
+            type="text"
+            readOnly
+            value={copyFallback.value}
+            onFocus={(e) => e.currentTarget.select()}
+            onClick={(e) => e.currentTarget.select()}
+            className="flex-1 min-w-[200px] px-3 py-1.5 bg-[#0B0D14] border border-slate-700 rounded-lg font-mono-num text-xs text-white select-all outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => setCopyFallback(null)}
+            className="text-xs text-slate-400 hover:text-white px-2 py-1"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div
@@ -1243,18 +1278,18 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           </div>
 
           <div className="flex-1 min-h-[145px] max-h-[165px] overflow-y-auto bg-[#0B0D14] border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
-            {chatMessages.length === 0 ? (
+            {conn.chatMessages.length === 0 ? (
               <div className="text-slate-500 italic text-center py-8">
                 Chưa có tin nhắn nào. Hãy gửi lời chào!
               </div>
             ) : (
-              chatMessages.map((msg) => (
+              conn.chatMessages.map((msg) => (
                 <div key={msg.id} className="leading-relaxed break-words">
                   <span
                     className={`font-bold mr-1.5 ${
-                      msg.senderRole === 'host'
+                      msg.senderTeam === 0 || msg.senderRole === 'host'
                         ? 'text-red-400'
-                        : msg.senderRole === 'guest'
+                        : msg.senderTeam === 1 || msg.senderRole === 'guest'
                           ? 'text-sky-400'
                           : 'text-violet-300'
                     }`}
@@ -1447,18 +1482,28 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 {MAPS.map((m) => (
                   <button
                     key={m.id}
+                    type="button"
                     disabled={!isHost}
                     onClick={() => updateRule({ mapId: m.id })}
-                    className={`py-1.5 px-2 rounded-lg border font-semibold truncate ${
+                    title={`${m.name} — ${m.subtitle}`}
+                    className={`py-1.5 px-2 rounded-lg border font-semibold truncate text-left ${
                       room.rules.mapId === m.id
                         ? 'bg-sky-600/25 border-sky-400 text-white'
-                        : 'bg-[#0F131F] border-slate-800 text-slate-400'
+                        : 'bg-[#0F131F] border-slate-800 text-slate-400 hover:border-slate-600'
                     } disabled:cursor-default`}
                   >
                     {m.name}
                   </button>
                 ))}
               </div>
+              {(() => {
+                const activeMap = MAPS.find((m) => m.id === room.rules.mapId) || MAPS[0];
+                return (
+                  <div className="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                    <span className="text-sky-300 font-semibold">{activeMap.name}:</span> {activeMap.subtitle}
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-2 gap-3">

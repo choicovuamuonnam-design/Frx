@@ -13,6 +13,9 @@ import {
   WifiOff,
   Film,
   Zap,
+  MessageSquare,
+  Send,
+  X,
 } from 'lucide-react';
 import { GameEngine } from '../game/engine';
 import { getCharacterById } from '../game/characters';
@@ -28,6 +31,7 @@ import {
   PeerLeftNotice,
   RoomClosedNotice,
 } from '../game/onlineClient';
+import { socialClient } from '../game/socialClient';
 import {
   ControlAction,
   GameSettings,
@@ -35,6 +39,7 @@ import {
   MatchConfig,
   MatchResult,
   NetBattleSnapshot,
+  OnlineChatMessage,
   RemoteInputFlags,
   RemoteInputPacket,
   SaveData,
@@ -84,11 +89,30 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     onlineClient.getState()
   );
   const [netAlert, setNetAlert] = useState<{ fatal: boolean; text: string } | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [unreadChat, setUnreadChat] = useState(0);
+  const [liveChatToasts, setLiveChatToasts] = useState<OnlineChatMessage[]>([]);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  const matchResultRef = useRef<MatchResult | null>(null);
+  matchResultRef.current = matchResult;
+  const editingTouchRef = useRef(false);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const lastSeenChatIdRef = useRef<string | null>(
+    onlineClient.getState().chatMessages.slice(-1)[0]?.id ?? null
+  );
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
     ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 1024)
   );
   const [editingTouchLayout, setEditingTouchLayout] = useState(false);
+  editingTouchRef.current = editingTouchLayout;
   const [touchPlayer, setTouchPlayer] = useState<0 | 1>(0);
 
   const localFighterIdx = config.localPlayerIndex ?? (isOnlineGuest ? 1 : 0);
@@ -137,8 +161,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             onlineClient.sendSnapshot(engine.exportNetSnapshot());
             onlineClient.sendMatchOver({ ...result, highlights: undefined });
           }
-          setMatchResult(result);
-          onFinishSave(result);
+          let finalResult = result;
+          if (socialClient.getState().events.x2CoinBoost && result.coinsEarned > 0) {
+            finalResult = {
+              ...result,
+              coinsEarned: result.coinsEarned * 2,
+              coinBreakdown: [
+                ...result.coinBreakdown,
+                { label: '⚡ Sự kiện x2 Coin Boost', amount: result.coinsEarned },
+              ],
+            };
+          }
+          setMatchResult(finalResult);
+          onFinishSave(finalResult);
         },
         onSpendCoin
       );
@@ -191,7 +226,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         snapshotTimer = setInterval(() => {
           if (!engine || matchEndedRef.current) return;
           onlineClient.sendSnapshot(engine.exportNetSnapshot());
-        }, 40);
+        }, 30);
       } else if (isOnlineGuest || isOnlineSpectator) {
         let seq = 0;
         let lastSentAt = 0;
@@ -214,7 +249,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         );
 
         if (isOnlineGuest) {
-          inputTimer = setInterval(() => {
+          const flushLocalInput = (forceHeartbeat = false) => {
             if (!engine || matchEndedRef.current) return;
             const { actions, doubleTapDashDir } = engine.exportLocalInput();
             const now = performance.now();
@@ -227,7 +262,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 }
               }
             }
-            if (changed || now - lastSentAt >= 50) {
+            if (changed || (forceHeartbeat && now - lastSentAt >= 80)) {
               prevActions = { ...actions };
               lastSentAt = now;
               onlineClient.sendInput({
@@ -237,13 +272,39 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 fighterIndex: config.localPlayerIndex,
               });
             }
-          }, 16);
+          };
+
+          engine.setOnLocalInputChanged(() => flushLocalInput(false));
+          inputTimer = setInterval(() => flushLocalInput(true), 80);
         }
       }
     }
 
-    const onEsc = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as { tagName?: string; isContentEditable?: boolean } | null;
+      const active = (typeof document !== 'undefined' ? document.activeElement : null) as
+        | { tagName?: string; isContentEditable?: boolean }
+        | null;
+      const isTyping =
+        Boolean(target?.isContentEditable || active?.isContentEditable) ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName?.toUpperCase() || '') ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName?.toUpperCase() || '');
+
+      if (isTyping) {
+        if (e.code === 'Escape' && isOnline && chatOpenRef.current) {
+          e.preventDefault();
+          chatInputRef.current?.blur();
+          setChatOpen(false);
+        }
+        return;
+      }
+
       if (e.code === 'Escape' && engine) {
+        if (isOnline && chatOpenRef.current) {
+          e.preventDefault();
+          setChatOpen(false);
+          return;
+        }
         setPaused((prev) => {
           const next = !prev;
           if (!isOnline) {
@@ -251,18 +312,30 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           }
           return next;
         });
+      } else if (
+        isOnline &&
+        e.code === 'KeyT' &&
+        !pausedRef.current &&
+        !matchResultRef.current &&
+        !editingTouchRef.current &&
+        !chatOpenRef.current
+      ) {
+        e.preventDefault();
+        engine?.clearInputs();
+        setChatOpen(true);
       }
     };
-    window.addEventListener('keydown', onEsc);
+    window.addEventListener('keydown', onKeyDown);
 
     return () => {
       if (snapshotTimer) clearInterval(snapshotTimer);
       if (inputTimer) clearInterval(inputTimer);
+      engine?.setOnLocalInputChanged(undefined);
       for (const u of unsubs) u();
       window.removeEventListener('resize', resize);
       window.removeEventListener('orientationchange', resize);
       window.visualViewport?.removeEventListener('resize', resize);
-      window.removeEventListener('keydown', onEsc);
+      window.removeEventListener('keydown', onKeyDown);
       engine?.destroy();
       engineRef.current = null;
     };
@@ -276,6 +349,78 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   useEffect(() => {
     engineRef.current?.setCompactMobileView(showTouchControls);
   }, [showTouchControls]);
+
+  // Track unread room chat & non-blocking auto-fading live message feed during combat
+  useEffect(() => {
+    if (!isOnline) return;
+    const msgs = onlineConn.chatMessages;
+    if (msgs.length === 0) {
+      lastSeenChatIdRef.current = null;
+      return;
+    }
+
+    const lastIdx = lastSeenChatIdRef.current
+      ? msgs.findIndex((m) => m.id === lastSeenChatIdRef.current)
+      : -1;
+    const fresh = lastIdx >= 0 ? msgs.slice(lastIdx + 1) : msgs.slice(-3);
+    lastSeenChatIdRef.current = msgs[msgs.length - 1].id;
+
+    if (fresh.length > 0 && !chatOpen) {
+      setUnreadChat((c) => Math.min(99, c + fresh.length));
+      setLiveChatToasts((prev) => [...prev, ...fresh].slice(-3));
+      for (const m of fresh) {
+        const oldTimer = toastTimersRef.current.get(m.id);
+        if (oldTimer) clearTimeout(oldTimer);
+        const t = setTimeout(() => {
+          toastTimersRef.current.delete(m.id);
+          setLiveChatToasts((prev) => prev.filter((item) => item.id !== m.id));
+        }, 5000);
+        toastTimersRef.current.set(m.id, t);
+      }
+    }
+  }, [isOnline, onlineConn.chatMessages, chatOpen]);
+
+  useEffect(() => {
+    if (!chatOpen) return;
+    setUnreadChat(0);
+    setLiveChatToasts([]);
+    engineRef.current?.clearInputs();
+    const t = setTimeout(() => {
+      chatInputRef.current?.focus();
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, 20);
+    return () => clearTimeout(t);
+  }, [chatOpen]);
+
+  useEffect(() => {
+    if (chatOpen) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatOpen, onlineConn.chatMessages.length]);
+
+  useEffect(() => {
+    return () => {
+      for (const t of toastTimersRef.current.values()) {
+        clearTimeout(t);
+      }
+      toastTimersRef.current.clear();
+    };
+  }, []);
+
+  const handleSendRoomChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = chatInput.trim();
+    if (!clean) return;
+    onlineClient.sendChat(clean);
+    setChatInput('');
+    chatInputRef.current?.blur();
+  };
+
+  const handleQuickChat = (phrase: string) => {
+    soundEngine.playSfx('click');
+    onlineClient.sendChat(phrase);
+    chatInputRef.current?.blur();
+  };
 
   const togglePause = () => {
     if (editingTouchLayout) {
@@ -638,6 +783,29 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 >
                   <Pause className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
                 </button>
+                {isOnline && (
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setChatOpen((prev) => !prev);
+                    }}
+                    className={`relative rounded border transition-colors flex items-center justify-center ${
+                      compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                    } ${
+                      chatOpen
+                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                        : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                    title="Chat phòng (T)"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    {unreadChat > 0 && !chatOpen && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white font-mono-num text-[9px] font-extrabold flex items-center justify-center">
+                        {unreadChat > 9 ? '9+' : unreadChat}
+                      </span>
+                    )}
+                  </button>
+                )}
                 <button
                   onClick={() => setShowTouchControls((prev) => !prev)}
                   className={`rounded border transition-colors flex items-center justify-center ${
@@ -1238,6 +1406,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <div className="flex flex-wrap gap-3">
               {isOnline ? (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setChatOpen((prev) => !prev);
+                    }}
+                    className="relative px-4 py-3 bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-200 font-display text-lg font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    Chat Phòng
+                    {unreadChat > 0 && !chatOpen && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white font-mono-num text-[10px] font-extrabold">
+                        {unreadChat}
+                      </span>
+                    )}
+                  </button>
                   {isOnlineHost ? (
                     <button
                       onClick={() => {
@@ -1292,6 +1476,112 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Non-blocking Live Floating Chat Feed while Chat Drawer is closed */}
+      {isOnline && !chatOpen && liveChatToasts.length > 0 && !matchResult && (
+        <div className="pointer-events-none fixed left-3 bottom-24 sm:bottom-20 z-20 max-w-xs space-y-1">
+          {liveChatToasts.map((msg) => (
+            <div
+              key={msg.id}
+              className="bg-[#0B0D14]/82 backdrop-blur-sm border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs shadow-lg break-words"
+            >
+              <span
+                className={`font-bold mr-1.5 ${
+                  msg.senderTeam === 0 || msg.senderRole === 'host'
+                    ? 'text-red-400'
+                    : msg.senderTeam === 1 || msg.senderRole === 'guest'
+                      ? 'text-sky-400'
+                      : 'text-violet-300'
+                }`}
+              >
+                {msg.senderName}:
+              </span>
+              <span className="text-slate-100">{msg.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Live In-Match Online Room Chat Drawer */}
+      {isOnline && chatOpen && (
+        <div className="fixed right-3 bottom-3 sm:right-4 sm:bottom-4 z-40 w-[calc(100%-1.5rem)] max-w-sm max-h-[54dvh] bg-[#101421]/95 backdrop-blur-md border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden select-text touch-auto">
+          <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-[#141824]/95">
+            <div className="flex items-center gap-2 min-w-0">
+              <MessageSquare className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-display text-base font-bold uppercase text-white truncate">
+                Chat Phòng {onlineConn.room ? `#${onlineConn.room.code}` : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setChatOpen(false)}
+              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+              aria-label="Đóng chat phòng"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-[130px] max-h-56 overflow-y-auto p-3 space-y-1.5 text-xs bg-[#0B0D14]/75">
+            {onlineConn.chatMessages.length === 0 ? (
+              <div className="text-slate-500 italic text-center py-6">
+                Chưa có tin nhắn. Nhấn nút nhanh hoặc nhập tin nhắn bên dưới!
+              </div>
+            ) : (
+              onlineConn.chatMessages.map((msg) => (
+                <div key={msg.id} className="leading-relaxed break-words">
+                  <span
+                    className={`font-bold mr-1.5 ${
+                      msg.senderTeam === 0 || msg.senderRole === 'host'
+                        ? 'text-red-400'
+                        : msg.senderTeam === 1 || msg.senderRole === 'guest'
+                          ? 'text-sky-400'
+                          : 'text-violet-300'
+                    }`}
+                  >
+                    {msg.senderName}:
+                  </span>
+                  <span className="text-slate-200">{msg.text}</span>
+                </div>
+              ))
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          <div className="px-3 pt-2 pb-1.5 border-t border-slate-800/80 flex flex-wrap gap-1.5 bg-[#101421]">
+            {['GG!', 'Hay quá!', 'Chờ chút!', 'Đấu lại nhé!'].map((phrase) => (
+              <button
+                key={phrase}
+                type="button"
+                onClick={() => handleQuickChat(phrase)}
+                className="px-2 py-1 rounded bg-[#1A2030] hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 transition-colors"
+              >
+                {phrase}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSendRoomChat} className="p-2.5 pt-1 flex items-center gap-2 bg-[#101421]">
+            <input
+              ref={chatInputRef}
+              type="text"
+              maxLength={200}
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Nhắn tin (Enter gửi)..."
+              className="flex-1 min-h-[38px] px-3 py-1.5 bg-[#0B0D14] border border-slate-700 focus:border-emerald-500 rounded-lg text-sm sm:text-xs text-white outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!chatInput.trim()}
+              className="px-3 min-h-[38px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold flex items-center gap-1 shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Gửi
+            </button>
+          </form>
         </div>
       )}
 

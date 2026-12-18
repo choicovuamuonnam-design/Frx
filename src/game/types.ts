@@ -23,6 +23,7 @@ export type WeatherType =
 export type ElementType =
   | 'physical'
   | 'fire'
+  | 'water'
   | 'ice'
   | 'electric'
   | 'shadow'
@@ -179,6 +180,12 @@ export interface PlatformRect {
   w: number;
   h: number;
   isMetallic?: boolean;
+  kind?: 'normal' | 'bounce' | 'moving' | 'conveyor';
+  bounceForce?: number;
+  moveRangeX?: number;
+  moveSpeed?: number;
+  movePhase?: number;
+  conveyorSpeed?: number;
 }
 
 export interface VineDef {
@@ -205,7 +212,18 @@ export interface MapDef {
   allowedWeathers: WeatherType[];
   platforms: PlatformRect[];
   vines?: VineDef[];
-  theme: 'city' | 'colosseum' | 'forest' | 'factory' | 'space' | 'volcano' | 'snowpeak' | 'training';
+  theme:
+    | 'city'
+    | 'colosseum'
+    | 'forest'
+    | 'factory'
+    | 'space'
+    | 'volcano'
+    | 'snowpeak'
+    | 'training'
+    | 'sky_temple'
+    | 'cyber_rail'
+    | 'void_forge';
 }
 
 export interface TeamFighterConfig {
@@ -416,6 +434,8 @@ export interface PlayerStats {
   totalCoinsEarned: number;
   unlockedAchievements: string[];
   expertWinsByChar?: Record<string, number>;
+  expertWins?: number;
+  bossExpertWins?: number;
   characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
 
@@ -442,6 +462,18 @@ export interface MissionState {
   weeklyClaimed: string[];
 }
 
+export interface DailyWheelHistoryEntry {
+  date: string;
+  rewardId: string;
+  label: string;
+}
+
+export interface DailyWheelState {
+  lastSpinDate: string;
+  totalSpins: number;
+  history: DailyWheelHistoryEntry[];
+}
+
 export interface SaveData {
   coins: number;
   unlockedCharacters: string[];
@@ -454,6 +486,7 @@ export interface SaveData {
   stats: PlayerStats;
   missions: MissionState;
   redeemedCodes?: string[];
+  dailyWheel?: DailyWheelState;
 }
 
 export type RemoteInputFlags = Record<ControlAction, boolean>;
@@ -650,7 +683,7 @@ export interface RageCutinState {
 export interface NetMinionState {
   id: string;
   ownerIndex: number;
-  kind: 'shadow_clone' | 'brown_minion';
+  kind: 'shadow_clone';
   x: number;
   y: number;
   hp: number;
@@ -750,8 +783,10 @@ export interface PublicRoomSummary {
 
 export interface OnlineChatMessage {
   id: string;
+  senderId?: string;
   senderName: string;
   senderRole: OnlineRole;
+  senderTeam?: OnlineTeamSlot;
   text: string;
   timestamp: number;
 }

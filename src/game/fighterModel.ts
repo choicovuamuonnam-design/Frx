@@ -230,6 +230,25 @@ export interface FighterEntity {
   kashimoStormTimer: number;
   kashimoStormTick: number;
   kashimoStormCastId: number;
+  kashimoBasicHits: number;
+  hanaFlyBanTimer: number;
+  tanjiroCounterTimer: number;
+  tanjiroFlowTimer: number;
+  tanjiroFlowTick: number;
+  tanjiroFlowStep: number;
+  tanjiroFlowCastId: number;
+  tanjiroViemVuTimer: number;
+  tanjiroViemVuTick: number;
+  tanjiroViemVuRemaining: number;
+  tanjiroViemVuCastId: number;
+  gokuComboTimer: number;
+  gokuComboTick: number;
+  gokuComboStep: number;
+  gokuComboCastId: number;
+  gokuSlamKind: 'leap_slam' | 'rush_slam' | null;
+  gokuSlamTimer: number;
+  gokuSlamTriggered: boolean;
+  gokuSlamCastId: number;
 
   // Match Stats
   roundsWon: number;

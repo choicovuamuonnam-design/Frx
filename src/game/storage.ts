@@ -90,7 +90,6 @@ export const STARTER_CHARACTER_IDS = [
   'baoc',
   'ninja',
   'bo_chien_binh',
-  'mit_to_bit',
   'mahoraga',
   'steve',
 ];
@@ -114,10 +113,17 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     totalCoinsEarned: 0,
     unlockedAchievements: [],
     expertWinsByChar: {},
+    expertWins: 0,
+    bossExpertWins: 0,
     characterUpgradeProgress: {},
   },
   missions: createInitialMissionState(),
   redeemedCodes: [],
+  dailyWheel: {
+    lastSpinDate: '',
+    totalSpins: 0,
+    history: [],
+  },
 };
 
 export function loadSaveData(): SaveData {
@@ -127,7 +133,12 @@ export function loadSaveData(): SaveData {
     const parsed = JSON.parse(raw) as Partial<SaveData>;
 
     const unlockedChars = Array.from(
-      new Set([...STARTER_CHARACTER_IDS, ...(parsed.unlockedCharacters || [])])
+      new Set([
+        ...STARTER_CHARACTER_IDS,
+        ...((parsed.unlockedCharacters || []).filter(
+          (id) => id !== 'mit_to_bit' && id !== 'titan'
+        )),
+      ])
     );
 
     const unlockedAccs = Array.isArray(parsed.unlockedAccessories)
@@ -256,6 +267,8 @@ export function loadSaveData(): SaveData {
           }
           return out;
         })(),
+        expertWins: safeNum(parsed.stats?.expertWins, 0),
+        bossExpertWins: safeNum(parsed.stats?.bossExpertWins, 0),
         characterUpgradeProgress: (() => {
           const out: Record<string, import('./types').CharacterUpgradeProgress> = {};
           const rawMap = parsed.stats?.characterUpgradeProgress;
@@ -286,6 +299,24 @@ export function loadSaveData(): SaveData {
       redeemedCodes: Array.isArray(parsed.redeemedCodes)
         ? parsed.redeemedCodes.filter((c): c is string => typeof c === 'string')
         : [],
+      dailyWheel: (() => {
+        const rawWheel = parsed.dailyWheel;
+        const lastSpinDate =
+          rawWheel && typeof rawWheel.lastSpinDate === 'string' ? rawWheel.lastSpinDate : '';
+        const totalSpins = safeNum(rawWheel?.totalSpins, 0);
+        const history = Array.isArray(rawWheel?.history)
+          ? rawWheel.history
+              .filter(
+                (h): h is import('./types').DailyWheelHistoryEntry =>
+                  Boolean(h) &&
+                  typeof h.date === 'string' &&
+                  typeof h.rewardId === 'string' &&
+                  typeof h.label === 'string'
+              )
+              .slice(0, 12)
+          : [];
+        return { lastSpinDate, totalSpins, history };
+      })(),
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

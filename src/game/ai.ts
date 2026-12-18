@@ -145,10 +145,11 @@ export class BotController {
     if (oppAttacking && this.blockTimer <= 0 && self.actionLockTimer <= 0) {
       if (
         self.def.id === 'kensei' &&
-        self.skillCooldowns[2] <= 0 &&
-        Math.random() < 0.55 * diffScale
+        self.isRageActive &&
+        self.skillCooldowns[0] <= 0 &&
+        Math.random() < 0.58 * diffScale
       ) {
-        out.skill3 = true; // Kensei parry!
+        out.skill1 = true; // Tanjiro Huyễn Nhật Hồng counter-teleport!
       } else if (
         self.def.id === 'doraemon' &&
         self.skillCooldowns[2] <= 0 &&
@@ -261,7 +262,7 @@ export class BotController {
           if (dist > 460 && self.dashCooldown <= 0 && Math.random() < 0.45 * diffScale) {
             out.dash = true;
           }
-        } else if (dist < preferredRange - 55 && self.def.id !== 'baoc' && self.def.id !== 'titan') {
+        } else if (dist < preferredRange - 55 && self.def.id !== 'baoc') {
           this.moveDir = (-dirToOpp) as -1 | 1;
         } else {
           this.moveDir = Math.random() < 0.7 ? dirToOpp : 0;
@@ -279,7 +280,8 @@ export class BotController {
 
       // Skill & Attack decision (only tracks and aims when opponent is visible!)
       if (!oppInvisible && (self.actionLockTimer <= 0 || self.canCancelToSkill)) {
-        const canPunch = dist < 112 && Math.abs(dy) < 95 && self.attackCooldown <= 0;
+        const isBigGoku = self.def.id === 'goku' && self.isRageActive;
+        const canPunch = dist < (isBigGoku ? 205 : 112) && Math.abs(dy) < (isBigGoku ? 220 : 95) && self.attackCooldown <= 0;
         const gojoSkillsLocked =
           self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5;
         const boBeamSkillsLocked =
@@ -414,12 +416,6 @@ export class BotController {
             dist > 150
           ) {
             out.skill2 = true; // Clones!
-            choseSkill = true;
-          } else if (
-            self.def.id === 'mit_to_bit' &&
-            skillReady[1]
-          ) {
-            out.skill2 = true; // Summon brown minions!
             choseSkill = true;
           } else if (
             self.def.id === 'volt' &&
@@ -617,6 +613,65 @@ export class BotController {
                 choseSkill = true;
               } else if (skillReady[1] && Math.abs(dy) < 85 && dist < 850) {
                 out.skill2 = true; // Bắn tia Laser Đỏ thẳng cuối map!
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'kensei') {
+            if (self.isRageActive) {
+              if (skillReady[2] && dist < 680 && Math.random() < 0.55) {
+                out.skill3 = true; // Luyện Ngục Rồng Lửa auto-aim!
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 340) {
+                out.skill2 = true; // Viêm Vũ dịch chuyển chém lửa!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 240) {
+                out.skill1 = true; // Huyễn Nhật Hồng!
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[2] && dist < 190 && Math.random() < 0.55) {
+                out.skill3 = true; // Sinh Sinh Lưu Chuyển hất tung choáng!
+                choseSkill = true;
+              } else if (skillReady[1] && Math.abs(dy) < 120 && dist < 660) {
+                out.skill2 = true; // Long Hải Rồng Nước!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 300) {
+                out.skill1 = true; // Thủy Trảm!
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'chou') {
+            if (skillReady[1] && dist < 320 && Math.random() < 0.58) {
+              out.skill2 = true; // Thường Dạ Cô Nguyệt Vô Gian (16 trảm + 32 trăng mini)!
+              choseSkill = true;
+            } else if (skillReady[2] && dist < 360 && Math.random() < 0.55) {
+              out.skill3 = true; // Vạn Nguyệt Trảm!
+              choseSkill = true;
+            } else if (skillReady[0] && Math.abs(dy) < 130 && dist < 720) {
+              out.skill1 = true; // Nguyệt Trảm!
+              choseSkill = true;
+            }
+          } else if (self.def.id === 'goku') {
+            if (self.isRageActive) {
+              if (skillReady[1] && dist < 920) {
+                out.skill2 = true; // Rage C2: Cầm Platform ném vào đối thủ!
+                choseSkill = true;
+              } else if (skillReady[2] && dist < 520) {
+                out.skill3 = true; // Rage C3: Lao tới đập xuống!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 440) {
+                out.skill1 = true; // Rage C1: Nhảy lên trời đập xuống đất!
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[2] && dist < 420 && Math.random() < 0.6) {
+                out.skill3 = true; // C3: Tốc biến 3 bước liên hoàn Choáng!
+                choseSkill = true;
+              } else if (skillReady[1] && Math.abs(dy) < 130 && dist < 760) {
+                out.skill2 = true; // C2: Kamehameha!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 520) {
+                out.skill1 = true; // C1: Tốc biến ra đằng sau đấm phá Block!
                 choseSkill = true;
               }
             }

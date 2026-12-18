@@ -235,7 +235,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach_full_roster',
     title: 'Bá Chủ Danh Sách',
-    description: 'Mở khóa toàn bộ 18 đấu sĩ trong đấu trường.',
+    description: 'Mở khóa toàn bộ các đấu sĩ trong đấu trường.',
     reward: 350,
   },
   {
@@ -243,6 +243,30 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     title: 'Trang Bị Thần Thoại',
     description: 'Nâng cấp ít nhất 1 phụ kiện lên cấp tối đa Lv.10.',
     reward: 250,
+  },
+  {
+    id: 'ach_expert_5',
+    title: 'Kẻ Thống Trị Expert',
+    description: 'Đạt 5 trận thắng trước Bot độ khó Expert.',
+    reward: 150,
+  },
+  {
+    id: 'ach_expert_15',
+    title: 'Huyền Thoại Expert',
+    description: 'Đạt 15 trận thắng trước Bot độ khó Expert.',
+    reward: 320,
+  },
+  {
+    id: 'ach_boss_expert_win',
+    title: 'Sát Thủ Boss Expert',
+    description: 'Đánh bại Boss độ khó Expert lần đầu tiên.',
+    reward: 220,
+  },
+  {
+    id: 'ach_boss_expert_5',
+    title: 'Thợ Săn Trùm Cuối',
+    description: 'Đánh bại Boss độ khó Expert 5 lần.',
+    reward: 450,
   },
 ];
 
@@ -418,22 +442,6 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       ],
     },
   },
-  mit_to_bit: {
-    lv2: {
-      title: 'Thử Thách Triệu Hồi',
-      objectives: [
-        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 30 },
-        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
-      ],
-    },
-    lv3: {
-      title: 'Ông Hoàng Đấu Trường',
-      objectives: [
-        { key: 'kills', label: 'Hạ gục đối thủ', target: 25 },
-        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
-      ],
-    },
-  },
   mahoraga: {
     lv2: {
       title: 'Vòng Quay Thích Nghi',
@@ -514,22 +522,6 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       ],
     },
   },
-  titan: {
-    lv2: {
-      title: 'Uy Lực Trọng Giáp',
-      objectives: [
-        { key: 'damageDealt', label: 'Gây sát thương', target: 6000 },
-        { key: 'blocksLanded', label: 'Đỡ đòn (Block)', target: 12 },
-      ],
-    },
-    lv3: {
-      title: 'Cự Nhân Bất Bại',
-      objectives: [
-        { key: 'kills', label: 'Hạ gục đối thủ', target: 25 },
-        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
-      ],
-    },
-  },
   seraphina: {
     lv2: {
       title: 'Ánh Sáng Thiên Sứ',
@@ -596,14 +588,14 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
   },
   kensei: {
     lv2: {
-      title: 'Kiếm Đạo Tinh Thông',
+      title: 'Hơi Thở Của Nước',
       objectives: [
         { key: 'critsLanded', label: 'Đòn Chí mạng', target: 18 },
-        { key: 'blocksLanded', label: 'Đỡ đòn (Block)', target: 12 },
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 14 },
       ],
     },
     lv3: {
-      title: 'Kiếm Thánh Phản Đòn',
+      title: 'Hỏa Thần Thần Lạc',
       objectives: [
         { key: 'critsLanded', label: 'Đòn Chí mạng', target: 45 },
         { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
@@ -738,6 +730,38 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       ],
     },
   },
+  chou: {
+    lv2: {
+      title: 'Nguyệt Ảnh Sơ Khai',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 25 },
+        { key: 'critsLanded', label: 'Đòn Chí mạng', target: 20 },
+      ],
+    },
+    lv3: {
+      title: 'Thượng Huyền Quái Vật',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 18 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  goku: {
+    lv2: {
+      title: 'Bản Năng Chiến Binh',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 6500 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Khỉ Đột Hủy Diệt',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
 };
 
 export function getCharacterUpgradeMission(
@@ -804,7 +828,7 @@ export function isCharacterUpgradeMissionComplete(
   return getCharacterUpgradeMissionProgress(charId, currentLevel, progress).completed;
 }
 
-export const REQUIRED_EXPERT_WINS_TO_UNLOCK = 10;
+export const REQUIRED_EXPERT_WINS_TO_UNLOCK = 5;
 
 export function getExpertWinsForChar(
   expertWinsByChar: Record<string, number> | undefined,
