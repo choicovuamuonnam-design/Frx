@@ -30,6 +30,7 @@ import {
 interface SocialPanelProps {
   hidden?: boolean;
   onJoinInvite: (code: string) => void;
+  onOpenProfile?: (target: { userId?: string; username: string }) => void;
 }
 
 type AuthTab = 'login' | 'register';
@@ -67,7 +68,11 @@ const STATUS_META: Record<
   },
 };
 
-export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoinInvite }) => {
+export const SocialPanel: React.FC<SocialPanelProps> = ({
+  hidden = false,
+  onJoinInvite,
+  onOpenProfile,
+}) => {
   const [social, setSocial] = useState<SocialSnapshot>(() => socialClient.getState());
   const [conn, setConn] = useState<OnlineConnectionSnapshot>(() => onlineClient.getState());
   const [isOpen, setIsOpen] = useState(false);
@@ -918,21 +923,44 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                                 key={f.id}
                                 className="p-3 rounded-lg bg-[#141824] border border-slate-800 flex items-center justify-between gap-2.5"
                               >
-                                <div className="min-w-0 flex-1 space-y-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundEngine.playSfx('click');
+                                    onOpenProfile?.({ userId: f.id, username: f.username });
+                                  }}
+                                  className="min-w-0 flex-1 space-y-1 text-left group"
+                                  title={`Xem hồ sơ của ${f.username}`}
+                                >
                                   <div className="flex items-center gap-2">
                                     <span
                                       className={`w-2 h-2 rounded-full shrink-0 ${meta.dotClass}`}
                                     />
-                                    <span className="font-bold text-sm text-white truncate">
+                                    <span className="font-bold text-sm text-white group-hover:text-amber-300 truncate transition-colors">
                                       {f.username}
                                     </span>
                                   </div>
-                                  <span
-                                    className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${meta.badgeClass}`}
-                                  >
-                                    {meta.label}
-                                  </span>
-                                </div>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span
+                                      className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${meta.badgeClass}`}
+                                    >
+                                      {meta.label}
+                                    </span>
+                                    {f.status !== 'offline' && typeof f.pingMs === 'number' && (
+                                      <span
+                                        className={`inline-block font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                          f.pingMs <= 80
+                                            ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                                            : f.pingMs <= 150
+                                              ? 'bg-amber-950/60 border-amber-500/40 text-amber-300'
+                                              : 'bg-rose-950/60 border-rose-500/40 text-rose-300'
+                                        }`}
+                                      >
+                                        {f.pingMs}ms
+                                      </span>
+                                    )}
+                                  </div>
+                                </button>
 
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   <button
@@ -1084,14 +1112,25 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                               <span
                                 className={`w-2.5 h-2.5 rounded-full shrink-0 ${STATUS_META[selectedFriend.status].dotClass}`}
                               />
-                              <div className="min-w-0">
-                                <div className="font-bold text-sm text-white truncate">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundEngine.playSfx('click');
+                                  onOpenProfile?.({
+                                    userId: selectedFriend.id,
+                                    username: selectedFriend.username,
+                                  });
+                                }}
+                                className="min-w-0 text-left group"
+                                title="Xem hồ sơ công khai"
+                              >
+                                <div className="font-bold text-sm text-white group-hover:text-amber-300 truncate transition-colors">
                                   {selectedFriend.username}
                                 </div>
                                 <div className="text-[10px] text-slate-400">
-                                  {STATUS_META[selectedFriend.status].label}
+                                  {STATUS_META[selectedFriend.status].label} · Nhấn để xem hồ sơ
                                 </div>
-                              </div>
+                              </button>
                             </div>
 
                             {selectedFriend.status !== 'offline' && canInviteToRoom && (
@@ -1107,36 +1146,76 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                             )}
                           </div>
 
-                          {/* Messages Thread */}
-                          <div className="flex-1 min-h-[220px] overflow-y-auto bg-[#0B0D14] border border-slate-800 rounded-xl p-3 space-y-2.5">
+                          {/* Discord-style Messages Thread */}
+                          <div className="flex-1 min-h-[220px] overflow-y-auto bg-[#1E212B] border border-slate-800 rounded-xl py-2.5 px-1.5 space-y-0.5">
                             {dmLoading && activeConversation.length === 0 ? (
                               <div className="text-xs text-slate-500 text-center py-10">
                                 Đang tải tin nhắn...
                               </div>
                             ) : activeConversation.length === 0 ? (
-                              <div className="text-xs text-slate-500 italic text-center py-10">
+                              <div className="text-xs text-slate-500 italic text-center py-10 px-3">
                                 Chưa có tin nhắn nào với {selectedFriend.username}. Hãy gửi lời chào!
                               </div>
                             ) : (
-                              activeConversation.map((msg) => {
+                              activeConversation.map((msg, idx) => {
                                 const isMine = msg.fromId === social.user?.id;
+                                const prev = idx > 0 ? activeConversation[idx - 1] : null;
+                                const sameSender =
+                                  prev &&
+                                  prev.fromId === msg.fromId &&
+                                  msg.createdAt - prev.createdAt < 180000;
+                                const senderName = isMine
+                                  ? social.user?.username || 'Bạn'
+                                  : selectedFriend.username;
+                                const initial = senderName.charAt(0).toUpperCase() || '?';
+
+                                if (sameSender) {
+                                  return (
+                                    <div
+                                      key={msg.id}
+                                      className="group flex items-baseline gap-2.5 pl-[46px] pr-2.5 py-0.5 rounded hover:bg-[#262A36] transition-colors"
+                                    >
+                                      <span className="text-[13px] text-slate-100 leading-snug break-words flex-1">
+                                        {msg.text}
+                                      </span>
+                                      <span className="opacity-0 group-hover:opacity-100 font-mono-num text-[9px] text-slate-500 shrink-0">
+                                        {formatTimeShort(msg.createdAt)}
+                                      </span>
+                                    </div>
+                                  );
+                                }
+
                                 return (
                                   <div
                                     key={msg.id}
-                                    className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                                    className={`flex items-start gap-2.5 px-2.5 py-1 rounded hover:bg-[#262A36] transition-colors ${
+                                      idx > 0 ? 'mt-2.5' : ''
+                                    }`}
                                   >
                                     <div
-                                      className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed break-words ${
-                                        isMine
-                                          ? 'bg-sky-600/30 border border-sky-500/45 text-white'
-                                          : 'bg-[#141824] border border-slate-700 text-slate-100'
+                                      className={`w-8 h-8 rounded-full font-display font-bold text-sm text-white flex items-center justify-center shrink-0 mt-0.5 shadow ${
+                                        isMine ? 'bg-amber-500 text-slate-950' : 'bg-sky-600'
                                       }`}
                                     >
-                                      {msg.text}
+                                      {initial}
                                     </div>
-                                    <span className="font-mono-num text-[9px] text-slate-500 mt-0.5 px-1">
-                                      {formatTimeShort(msg.createdAt)}
-                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-baseline gap-2 leading-none mb-0.5">
+                                        <span
+                                          className={`font-bold text-xs ${
+                                            isMine ? 'text-amber-300' : 'text-sky-300'
+                                          }`}
+                                        >
+                                          {senderName}
+                                        </span>
+                                        <span className="font-mono-num text-[10px] text-slate-500">
+                                          {formatTimeShort(msg.createdAt)}
+                                        </span>
+                                      </div>
+                                      <div className="text-[13px] text-slate-100 leading-snug break-words">
+                                        {msg.text}
+                                      </div>
+                                    </div>
                                   </div>
                                 );
                               })
@@ -1357,8 +1436,21 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                                         {u.username}
                                       </span>
                                     </div>
-                                    <div className="text-[10px] text-slate-400 pl-4">
-                                      {meta.label}
+                                    <div className="text-[10px] text-slate-400 pl-4 flex items-center gap-2">
+                                      <span>{meta.label}</span>
+                                      {u.status !== 'offline' && typeof u.pingMs === 'number' && (
+                                        <span
+                                          className={`font-mono-num font-bold ${
+                                            u.pingMs <= 80
+                                              ? 'text-emerald-300'
+                                              : u.pingMs <= 150
+                                                ? 'text-amber-300'
+                                                : 'text-rose-300'
+                                          }`}
+                                        >
+                                          · {u.pingMs}ms
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
 

@@ -11,6 +11,8 @@
   body {
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
   }
 
   body {
@@ -25,8 +27,26 @@
   button,
   a,
   select,
-  input {
+  input,
+  textarea {
     touch-action: manipulation;
+  }
+
+  /* Tắt double-tap zoom trên MỌI phần tử (div có onClick, canvas ở menu...).
+     Nằm trong @layer base nên các class Tailwind như touch-none vẫn ghi đè được. */
+  *,
+  *::before,
+  *::after {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+
+  /* Cho phép chọn/nhập chữ trong ô nhập liệu */
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 }
 

@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client';
 import { getAuthToken } from './authToken';
+import { soundEngine } from './audio';
 import {
   MatchResult,
   NetBattleSnapshot,
@@ -17,11 +18,16 @@ export interface OnlineConnectionSnapshot {
   connected: boolean;
   reconnecting: boolean;
   pingMs: number | null;
+  jitterMs: number | null;
+  peerPings: Record<string, number>;
+  peerJitters: Record<string, number>;
   role: OnlineRole | null;
   memberId: string | null;
   room: OnlineRoomState | null;
   publicRooms: PublicRoomSummary[];
   chatMessages: OnlineChatMessage[];
+  unreadChatCount: number;
+  latestUnreadPopup: OnlineChatMessage | null;
   error: string | null;
 }
 
@@ -61,18 +67,27 @@ class OnlineClientService {
     connected: false,
     reconnecting: false,
     pingMs: null,
+    jitterMs: null,
+    peerPings: {},
+    peerJitters: {},
     role: null,
     memberId: null,
     room: null,
     publicRooms: [],
     chatMessages: [],
+    unreadChatCount: 0,
+    latestUnreadPopup: null,
     error: null,
   };
   private playerToken: string | null = null;
   private lastSnapshotCache: NetBattleSnapshot | null = null;
-  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pingTimer: ReturnType<typeof setTimeout> | null = null;
+  private chatPopupTimer: ReturnType<typeof setTimeout> | null = null;
+  private roomChatVisible = false;
   private pingInFlight = false;
   private pingSamples: number[] = [];
+  private lastReportedPingMs: number | null = null;
+  private lastReportedJitterMs: number | null = null;
   private stateListeners = new Set<(s: OnlineConnectionSnapshot) => void>();
 
   private emitState(): void {
@@ -85,10 +100,44 @@ class OnlineClientService {
     }
   }
 
+  public setRoomChatVisible(visible: boolean): void {
+    this.roomChatVisible = visible;
+    if (visible && (this.state.unreadChatCount > 0 || this.state.latestUnreadPopup)) {
+      this.state.unreadChatCount = 0;
+      this.state.latestUnreadPopup = null;
+      if (this.chatPopupTimer) {
+        clearTimeout(this.chatPopupTimer);
+        this.chatPopupTimer = null;
+      }
+      this.emitState();
+    }
+  }
+
+  public dismissUnreadChatPopup(): void {
+    if (this.chatPopupTimer) {
+      clearTimeout(this.chatPopupTimer);
+      this.chatPopupTimer = null;
+    }
+    if (this.state.latestUnreadPopup) {
+      this.state.latestUnreadPopup = null;
+      this.emitState();
+    }
+  }
+
   private appendRoomChat(msg: OnlineChatMessage): void {
     if (!msg || !msg.id) return;
     if (this.state.chatMessages.some((m) => m.id === msg.id)) return;
     this.state.chatMessages = [...this.state.chatMessages.slice(-59), msg];
+    const isFromOther = !this.state.memberId || msg.senderId !== this.state.memberId;
+    if (isFromOther && !this.roomChatVisible) {
+      this.state.unreadChatCount = Math.min(99, this.state.unreadChatCount + 1);
+      this.state.latestUnreadPopup = msg;
+      soundEngine.playSfx('notify');
+      if (this.chatPopupTimer) clearTimeout(this.chatPopupTimer);
+      this.chatPopupTimer = setTimeout(() => {
+        this.dismissUnreadChatPopup();
+      }, 4500);
+    }
     this.emitState();
   }
 
@@ -115,6 +164,10 @@ class OnlineClientService {
 
   public getLastSnapshot(): NetBattleSnapshot | null {
     return this.lastSnapshotCache;
+  }
+
+  public clearSnapshotCache(): void {
+    this.lastSnapshotCache = null;
   }
 
   public subscribeState(cb: (s: OnlineConnectionSnapshot) => void): () => void {
@@ -151,32 +204,95 @@ class OnlineClientService {
     const socket = io(socketOptions);
     this.socket = socket;
 
+    const scheduleNextPing = (delayMs?: number) => {
+      if (this.pingTimer) {
+        clearTimeout(this.pingTimer);
+        this.pingTimer = null;
+      }
+      const fallbackDelay = this.state.room ? 1200 : 2500;
+      this.pingTimer = setTimeout(() => {
+        this.pingTimer = null;
+        measurePing();
+      }, delayMs ?? fallbackDelay);
+    };
+
     const measurePing = () => {
-      if (!this.socket?.connected || this.pingInFlight) return;
-      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!this.socket?.connected) {
+        scheduleNextPing(1500);
+        return;
+      }
+      if (this.pingInFlight) {
+        scheduleNextPing();
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        scheduleNextPing(2500);
+        return;
+      }
       this.pingInFlight = true;
       const sentPerf = performance.now();
       const timeoutId = setTimeout(() => {
         this.pingInFlight = false;
-      }, 4500);
+      }, 3800);
 
-      this.socket.emit('net:ping', Date.now(), () => {
+      this.socket.emit('net:ping', { ts: Date.now() }, () => {
         clearTimeout(timeoutId);
         this.pingInFlight = false;
-        if (typeof document !== 'undefined' && document.hidden) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          scheduleNextPing(2500);
+          return;
+        }
         const rtt = Math.max(1, Math.round(performance.now() - sentPerf));
-        // Ignore single extreme timer wake-up outliers if we have an established baseline,
-        // otherwise keep recent median of 3 samples so one canvas frame doesn't cause fake 100-900ms spikes.
         this.pingSamples.push(rtt);
-        if (this.pingSamples.length > 3) {
+        if (this.pingSamples.length > 5) {
           this.pingSamples.shift();
         }
         const sorted = [...this.pingSamples].sort((a, b) => a - b);
-        const median = sorted[Math.floor(sorted.length / 2)];
-        if (this.state.pingMs !== median) {
-          this.state.pingMs = median;
+        const trimmed = sorted.length >= 4 ? sorted.slice(0, sorted.length - 1) : sorted;
+        const avg = trimmed.reduce((acc, v) => acc + v, 0) / trimmed.length;
+        const prev = this.state.pingMs;
+        const smoothed =
+          prev !== null && Math.abs(avg - prev) < 45
+            ? Math.max(1, Math.round(prev * 0.35 + avg * 0.65))
+            : Math.max(1, Math.round(avg));
+
+        const meanDev =
+          trimmed.length > 1
+            ? Math.round(
+                trimmed.reduce((acc, v) => acc + Math.abs(v - avg), 0) / trimmed.length
+              )
+            : 0;
+
+        let changed = false;
+        if (this.state.pingMs !== smoothed) {
+          this.state.pingMs = smoothed;
+          if (this.state.memberId) {
+            this.state.peerPings = { ...this.state.peerPings, [this.state.memberId]: smoothed };
+          }
+          changed = true;
+        }
+        if (this.state.jitterMs !== meanDev) {
+          this.state.jitterMs = meanDev;
+          if (this.state.memberId) {
+            this.state.peerJitters = { ...this.state.peerJitters, [this.state.memberId]: meanDev };
+          }
+          changed = true;
+        }
+
+        const shouldReport =
+          this.lastReportedPingMs === null ||
+          Math.abs(smoothed - this.lastReportedPingMs) >= 2 ||
+          (this.lastReportedJitterMs === null || Math.abs(meanDev - this.lastReportedJitterMs) >= 3);
+        if (shouldReport && this.socket?.connected) {
+          this.lastReportedPingMs = smoothed;
+          this.lastReportedJitterMs = meanDev;
+          this.socket.emit('net:ping_report', { pingMs: smoothed, jitterMs: meanDev });
+        }
+
+        if (changed) {
           this.emitState();
         }
+        scheduleNextPing(this.pingSamples.length < 2 ? 320 : undefined);
       });
     };
 
@@ -184,6 +300,8 @@ class OnlineClientService {
       const wasInRoom = Boolean(this.state.room?.code && this.playerToken);
       this.pingInFlight = false;
       this.pingSamples = [];
+      this.lastReportedPingMs = null;
+      this.lastReportedJitterMs = null;
       this.state.connected = true;
       this.state.reconnecting = false;
       this.state.error = null;
@@ -214,7 +332,7 @@ class OnlineClientService {
                 this.lastSnapshotCache = res.lastSnapshot;
               }
               this.emitState();
-              if (res.lastSnapshot && (this.state.role === 'guest' || this.state.role === 'spectator')) {
+              if (res.lastSnapshot) {
                 this.dispatchCustom('battle:snapshot', res.lastSnapshot);
               }
             } else {
@@ -248,10 +366,66 @@ class OnlineClientService {
 
     socket.on('room:state', (room: OnlineRoomState) => {
       this.state.room = room;
+      const mergedPings = { ...this.state.peerPings };
+      const mergedJitters = { ...this.state.peerJitters };
+      for (const m of [room.host, ...room.members]) {
+        if (typeof m.pingMs === 'number') {
+          mergedPings[m.id] = m.pingMs;
+        }
+        if (typeof m.jitterMs === 'number') {
+          mergedJitters[m.id] = m.jitterMs;
+        }
+      }
+      if (this.state.memberId && typeof this.state.pingMs === 'number') {
+        mergedPings[this.state.memberId] = this.state.pingMs;
+      }
+      if (this.state.memberId && typeof this.state.jitterMs === 'number') {
+        mergedJitters[this.state.memberId] = this.state.jitterMs;
+      }
+      this.state.peerPings = mergedPings;
+      this.state.peerJitters = mergedJitters;
+      if (room.status === 'waiting' || room.status === 'countdown') {
+        this.lastSnapshotCache = null;
+      }
       if (this.state.memberId) {
         this.state.role = this.resolveRoleFromRoom(room);
       }
       this.emitState();
+    });
+
+    socket.on(
+      'room:pings',
+      (
+        payload:
+          | Record<string, number>
+          | { pings?: Record<string, number>; jitters?: Record<string, number> }
+      ) => {
+        if (!payload || typeof payload !== 'object') return;
+        const wrapped = payload as {
+          pings?: Record<string, number>;
+          jitters?: Record<string, number>;
+        };
+        const pings =
+          wrapped.pings && typeof wrapped.pings === 'object'
+            ? wrapped.pings
+            : (payload as Record<string, number>);
+        const jitters =
+          wrapped.jitters && typeof wrapped.jitters === 'object' ? wrapped.jitters : null;
+
+        this.state.peerPings = { ...this.state.peerPings, ...pings };
+        if (jitters) {
+          this.state.peerJitters = { ...this.state.peerJitters, ...jitters };
+        }
+        this.emitState();
+      }
+    );
+
+    socket.on('room:returned_lobby', () => {
+      this.lastSnapshotCache = null;
+    });
+
+    socket.on('room:match_start', () => {
+      this.lastSnapshotCache = null;
     });
 
     socket.on('room:chat', (msg: OnlineChatMessage) => {
@@ -259,7 +433,15 @@ class OnlineClientService {
     });
 
     socket.on('battle:snapshot', (snap: NetBattleSnapshot) => {
-      this.lastSnapshotCache = snap;
+      if (snap && !snap.isMatchOver) {
+        this.lastSnapshotCache = snap;
+      } else {
+        this.lastSnapshotCache = null;
+      }
+    });
+
+    socket.on('battle:match_over', () => {
+      this.lastSnapshotCache = null;
     });
 
     socket.on('room:closed', () => {
@@ -267,7 +449,7 @@ class OnlineClientService {
     });
 
     if (!this.pingTimer) {
-      this.pingTimer = setInterval(measurePing, 2500);
+      scheduleNextPing(1200);
     }
 
     return socket;
@@ -308,7 +490,11 @@ class OnlineClientService {
     this.state.role = null;
     this.state.memberId = null;
     this.state.room = null;
+    this.state.peerPings = {};
+    this.state.peerJitters = {};
     this.state.chatMessages = [];
+    this.state.unreadChatCount = 0;
+    this.state.latestUnreadPopup = null;
     this.state.reconnecting = false;
     this.emitState();
   }
@@ -331,6 +517,7 @@ class OnlineClientService {
     autoRotateWinner?: boolean;
     characterId: string;
     characterLevel?: number;
+    skinId?: string | null;
     accessories: string[];
     accessoryLevels: Record<string, number>;
     rules?: Partial<OnlineRoomRules>;
@@ -344,7 +531,19 @@ class OnlineClientService {
           this.state.memberId = res.memberId || res.room.host.id;
           this.state.role = 'host';
           this.state.room = res.room;
+          if (typeof this.state.pingMs === 'number' && this.state.memberId) {
+            this.state.peerPings = { ...this.state.peerPings, [this.state.memberId]: this.state.pingMs };
+            if (typeof this.state.jitterMs === 'number') {
+              this.state.peerJitters = { ...this.state.peerJitters, [this.state.memberId]: this.state.jitterMs };
+            }
+            socket.emit('net:ping_report', {
+              pingMs: this.state.pingMs,
+              jitterMs: this.state.jitterMs,
+            });
+          }
           this.state.chatMessages = Array.isArray(res.chatHistory) ? res.chatHistory.slice(-60) : [];
+          this.state.unreadChatCount = 0;
+          this.state.latestUnreadPopup = null;
           this.state.error = null;
           this.emitState();
         }
@@ -358,6 +557,7 @@ class OnlineClientService {
     name: string;
     characterId: string;
     characterLevel?: number;
+    skinId?: string | null;
     accessories: string[];
     accessoryLevels: Record<string, number>;
   }): Promise<AckResponse> {
@@ -369,15 +569,29 @@ class OnlineClientService {
           this.state.memberId = res.memberId || null;
           this.state.role = res.role || this.resolveRoleFromRoom(res.room);
           this.state.room = res.room;
+          if (typeof this.state.pingMs === 'number' && this.state.memberId) {
+            this.state.peerPings = { ...this.state.peerPings, [this.state.memberId]: this.state.pingMs };
+            if (typeof this.state.jitterMs === 'number') {
+              this.state.peerJitters = { ...this.state.peerJitters, [this.state.memberId]: this.state.jitterMs };
+            }
+            socket.emit('net:ping_report', {
+              pingMs: this.state.pingMs,
+              jitterMs: this.state.jitterMs,
+            });
+          }
           this.state.chatMessages = Array.isArray(res.chatHistory) ? res.chatHistory.slice(-60) : [];
+          this.state.unreadChatCount = 0;
+          this.state.latestUnreadPopup = null;
           this.state.error = null;
           this.lastSnapshotCache = res.lastSnapshot || null;
           this.emitState();
 
-          if (
+          const isPlayable =
             res.room.status === 'playing' &&
-            ((res.room.teamRed?.length && res.room.teamBlue?.length) || res.room.guest)
-          ) {
+            (res.room.rules.variant === 'raid_boss'
+              ? (res.room.teamRed?.length ?? 0) >= 2
+              : (res.room.teamRed?.length && res.room.teamBlue?.length) || res.room.guest);
+          if (isPlayable) {
             this.dispatchCustom('room:match_start', res.room);
           }
         }
@@ -390,10 +604,27 @@ class OnlineClientService {
     name?: string;
     characterId?: string;
     characterLevel?: number;
+    skinId?: string | null;
     accessories?: string[];
     accessoryLevels?: Record<string, number>;
   }): void {
     this.ensureConnected().emit('room:select', payload);
+  }
+
+  public async updateSelectionChecked(payload: {
+    name?: string;
+    characterId?: string;
+    characterLevel?: number;
+    skinId?: string | null;
+    accessories?: string[];
+    accessoryLevels?: Record<string, number>;
+  }): Promise<AckResponse> {
+    const socket = this.ensureConnected();
+    return new Promise((resolve) => {
+      socket.emit('room:select', payload, (res: AckResponse) => {
+        resolve(res || { ok: true });
+      });
+    });
   }
 
   public setReady(ready: boolean): void {
@@ -459,13 +690,22 @@ class OnlineClientService {
   }
 
   public sendInput(packet: RemoteInputPacket): void {
-    if (!this.socket?.connected || this.state.role !== 'guest') return;
-    this.socket.emit('battle:input', packet);
+    if (!this.socket?.connected || (this.state.role !== 'host' && this.state.role !== 'guest')) return;
+    if (packet.isHeartbeat) {
+      this.socket.volatile.emit('battle:input', packet);
+    } else {
+      this.socket.emit('battle:input', packet);
+    }
   }
 
   public sendSnapshot(snapshot: NetBattleSnapshot): void {
     if (!this.socket?.connected || this.state.role !== 'host') return;
-    this.socket.emit('battle:snapshot', snapshot);
+    const hasUrgentEvents = Array.isArray(snapshot.events) && snapshot.events.length > 0;
+    if (hasUrgentEvents || snapshot.isMatchOver) {
+      this.socket.emit('battle:snapshot', snapshot);
+    } else {
+      this.socket.volatile.emit('battle:snapshot', snapshot);
+    }
   }
 
   public sendMatchOver(result: MatchResult): void {
