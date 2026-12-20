@@ -8,6 +8,17 @@ import { getMapById, getPlatformDynamicX } from './maps';
 import { getCounterRelation } from './matchups';
 import { GroundZone, MinionEntity, ParticlePool, PoolCombatEvent, Projectile } from './particles';
 import { GameRenderer } from './renderer';
+import { getCosmeticById } from './cosmetics';
+import {
+  ANGELIC_ASCEND_START,
+  createFinisherFx,
+  FinisherFxState,
+  FIREWORK_BURST_AT,
+  isFinisherKind,
+  LIGHTNING_FIRST_STRIKE,
+  SAKURA_GUST_AT,
+  VOID_RIFT_PULL_START,
+} from './finisherFx';
 import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById, getCharacterLevelScale } from './shopData';
 import { ComboHighlightRecorder } from './comboHighlight';
 import {
@@ -20,6 +31,15 @@ import {
 } from './raidBoss';
 import { getResolvedSkinBuffs, getSkinById } from './skins';
 import { getBossWinRankPoints, RANK_BALANCE } from './ranks';
+import {
+  RYU_CONSTANTS,
+  RyuHeatState,
+  addRyuHeat,
+  getRyuSkillLocks,
+  stepRyuTimers,
+  triggerRyuNicePose,
+  triggerRyuRage,
+} from './ryuLogic';
 import {
   BotDifficulty,
   CharacterDef,
@@ -157,6 +177,7 @@ export class GameEngine {
   private roundIntroTimer = 1.6;
   private roundEndTimer = 0;
   private isMatchOver = false;
+  private matchResultApplied = false;
   private paused = false;
   private p1MinHpPct = 1;
   private roundPerfectExpertEarned = false;
@@ -168,6 +189,8 @@ export class GameEngine {
   private raidTelegraphs: RaidTelegraphWarning[] = [];
   private raidPillars: RaidPillarEntity[] = [];
   private raidBossAiTimer = 1.4;
+  private raidBossAttackBurstCount = 0;
+  private raidBossSkillBusyTimer = 0;
   private raidBossStunCooldown = 0;
   private raidBossComboHitsTaken = 0;
   private raidBossAdaptationCooldown = 0;
@@ -191,6 +214,7 @@ export class GameEngine {
   private hitStopTimer = 0;
   private rageCutin: RageCutinState | null = null;
   private screenFlashAlpha = 0;
+  private finisherFx: FinisherFxState | null = null;
   private screenFlashColor = '#FFFFFF';
   private globalTime = 0;
   private uidCounter = 0;
@@ -456,12 +480,18 @@ export class GameEngine {
       this.fighters[1].facing = -1;
       if (config.mode === 'boss') {
         const boss = this.fighters[1];
+        const isExpertBoss = config.botDifficulty === 'expert';
         const diffHp = RAID_BALANCE.OFFLINE_HP_BY_DIFFICULTY[config.botDifficulty] ?? 5000;
         const diffDmg = RAID_BALANCE.OFFLINE_DMG_BY_DIFFICULTY[config.botDifficulty] ?? 1.0;
         boss.maxHp = Math.round(diffHp);
         boss.hp = boss.maxHp;
         boss.delayedHp = boss.maxHp;
         boss.baseDamage *= diffDmg;
+        if (isExpertBoss) {
+          boss.baseDefense *= RAID_BALANCE.EXPERT_BOSS_BUFF_MULT;
+          boss.baseSpeed *= RAID_BALANCE.EXPERT_BOSS_BUFF_MULT;
+          boss.dashCdrFactor = Math.max(0.25, boss.dashCdrFactor * RAID_BALANCE.EXPERT_BOSS_CD_MULT);
+        }
         boss.rageGainFactor = 0;
         boss.startingRage = 0;
         boss.rage = 0;
@@ -722,26 +752,34 @@ export class GameEngine {
       if (!acc) continue;
       const lvl = Math.max(1, Math.min(10, Math.floor(Number(levelsMap[accId]) || 1)));
       const scale = getAccessoryBonusScale(lvl);
-      if (acc.bonuses.damagePct) dmgMult += acc.bonuses.damagePct * scale;
-      if (acc.bonuses.speedPct) spdMult += acc.bonuses.speedPct * scale;
-      if (acc.bonuses.defensePct) defMult += acc.bonuses.defensePct * scale;
-      if (acc.bonuses.hpPct) hpMult += acc.bonuses.hpPct * scale;
-      if (acc.bonuses.critRatePct) critAdd += acc.bonuses.critRatePct * scale;
-      if (acc.bonuses.cooldownReductionPct) cdr -= acc.bonuses.cooldownReductionPct * scale;
-      if (acc.bonuses.rageGainPct) rageMult += acc.bonuses.rageGainPct * scale;
-      if (acc.bonuses.statusResistPct) resist -= acc.bonuses.statusResistPct * scale;
-      if (acc.bonuses.lifestealPct) lifestealPct += acc.bonuses.lifestealPct * scale;
-      if (acc.bonuses.jumpPct) jumpMult += acc.bonuses.jumpPct * scale;
-      if (acc.bonuses.dashCdrPct) dashCdr -= acc.bonuses.dashCdrPct * scale;
-      if (acc.bonuses.thornReflectPct) thornReflectPct += acc.bonuses.thornReflectPct * scale;
-      if (acc.bonuses.critDamagePct) critDamageBonus += acc.bonuses.critDamagePct * scale;
-      if (acc.bonuses.hpRegenPerSec) hpRegenPerSec += acc.bonuses.hpRegenPerSec * scale;
-      if (acc.bonuses.antiHealPct) antiHealPct += acc.bonuses.antiHealPct * scale;
-      if (acc.bonuses.armorPiercePct) armorPiercePct += acc.bonuses.armorPiercePct * scale;
-      if (acc.bonuses.executeDmgPct) executeDmgPct += acc.bonuses.executeDmgPct * scale;
-      if (acc.bonuses.skillDmgPct) skillDmgPct += acc.bonuses.skillDmgPct * scale;
-      if (acc.bonuses.startingRage) startingRage += acc.bonuses.startingRage * scale;
+      // Positive strengths scale with accessory level; negative trade-off penalties stay flat (1.0x)
+      const val = (v?: number) => (v ? (v > 0 ? v * scale : v) : 0);
+      if (acc.bonuses.damagePct) dmgMult += val(acc.bonuses.damagePct);
+      if (acc.bonuses.speedPct) spdMult += val(acc.bonuses.speedPct);
+      if (acc.bonuses.defensePct) defMult += val(acc.bonuses.defensePct);
+      if (acc.bonuses.hpPct) hpMult += val(acc.bonuses.hpPct);
+      if (acc.bonuses.critRatePct) critAdd += val(acc.bonuses.critRatePct);
+      if (acc.bonuses.cooldownReductionPct) cdr -= val(acc.bonuses.cooldownReductionPct);
+      if (acc.bonuses.rageGainPct) rageMult += val(acc.bonuses.rageGainPct);
+      if (acc.bonuses.statusResistPct) resist -= val(acc.bonuses.statusResistPct);
+      if (acc.bonuses.lifestealPct) lifestealPct += val(acc.bonuses.lifestealPct);
+      if (acc.bonuses.jumpPct) jumpMult += val(acc.bonuses.jumpPct);
+      if (acc.bonuses.dashCdrPct) dashCdr -= val(acc.bonuses.dashCdrPct);
+      if (acc.bonuses.thornReflectPct) thornReflectPct += val(acc.bonuses.thornReflectPct);
+      if (acc.bonuses.critDamagePct) critDamageBonus += val(acc.bonuses.critDamagePct);
+      if (acc.bonuses.hpRegenPerSec) hpRegenPerSec += val(acc.bonuses.hpRegenPerSec);
+      if (acc.bonuses.antiHealPct) antiHealPct += val(acc.bonuses.antiHealPct);
+      if (acc.bonuses.armorPiercePct) armorPiercePct += val(acc.bonuses.armorPiercePct);
+      if (acc.bonuses.executeDmgPct) executeDmgPct += val(acc.bonuses.executeDmgPct);
+      if (acc.bonuses.skillDmgPct) skillDmgPct += val(acc.bonuses.skillDmgPct);
+      if (acc.bonuses.startingRage) startingRage += val(acc.bonuses.startingRage);
     }
+    hpMult = Math.max(0.4, hpMult);
+    dmgMult = Math.max(0.4, dmgMult);
+    defMult = Math.max(0.3, defMult);
+    spdMult = Math.max(0.5, spdMult);
+    jumpMult = Math.max(0.65, jumpMult);
+    rageMult = Math.max(0.3, rageMult);
 
     const rawLevel =
       this.config.teamFighters?.[index]?.characterLevel ??
@@ -1018,6 +1056,26 @@ export class GameEngine {
       gokuSlamTimer: 0,
       gokuSlamTriggered: false,
       gokuSlamCastId: 0,
+      modelSwapId:
+        this.config.teamFighters?.[index]?.modelSwapId ??
+        (index === 0 ? this.config.p1ModelSwap : index === 1 ? this.config.p2ModelSwap : null) ??
+        null,
+      ryuHeat: 0,
+      ryuOverheated: false,
+      ryuCombTimer: 0,
+      ryuNicePoseTimer: 0,
+      ryuGraniteHoldTimer: 0,
+      ryuGraniteCharging: false,
+      ryuGraniteHeld: false,
+      ryuUnsatisfiedTimer: 0,
+      ryuUnsatisfiedTick: 0,
+      ryuUnsatisfiedStep: 0,
+      ryuUnsatisfiedCastId: 0,
+      ryuAppetizerRemaining: 0,
+      ryuAppetizerTimer: 0,
+      ryuAppetizerCastId: 0,
+      ryuRageBeamTimer: 0,
+      ryuPendingCombAfterRage: false,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -1111,6 +1169,7 @@ export class GameEngine {
     this.roundEndTimer = 0;
     this.rageCutin = null;
     this.isMatchOver = false;
+    this.matchResultApplied = false;
     this.zones = [];
     this.minions = [];
     this.pool.clearAll();
@@ -1156,6 +1215,7 @@ export class GameEngine {
     this.roundEndTimer = 0;
     this.rageCutin = null;
     this.isMatchOver = false;
+    this.matchResultApplied = false;
     this.zones = [];
     this.minions = [];
     this.pool.clearAll();
@@ -1397,6 +1457,12 @@ export class GameEngine {
         this.dispatchCharacterSkill(p2, p1, 'doraemon', 1, 0.45, ++this.skillCastSeq);
         break;
       }
+      case 'ryu': {
+        p2.x = p1.x + 150;
+        this.pool.spawnFloatingText(p1.x, p1.y - 104, 'ĐỒNG HỒ QUÁ NHIỆT 0–100%!', '#EC4899', true, 1.08);
+        this.dispatchCharacterSkill(p1, p2, 'ryu', 0, 1.0, ++this.skillCastSeq);
+        break;
+      }
       default: {
         p2.x = p1.x + 82;
         this.dispatchCharacterSkill(p1, p2, this.previewCharId, 0, 1.0, ++this.skillCastSeq);
@@ -1619,6 +1685,25 @@ export class GameEngine {
     this.compactMobileView = enabled;
   }
 
+  /**
+   * Vị trí các nhân vật trên canvas (chuẩn hóa 0..1) — HUD dùng để tự mờ
+   * khi có nhân vật đi vào vùng bị bảng điểm che.
+   */
+  public getFighterScreenBoxes(): { x: number; yTop: number; yBottom: number }[] {
+    const canvas = this.canvas;
+    if (!canvas || canvas.width <= 0 || canvas.height <= 0) return [];
+    const w = canvas.width;
+    const h = canvas.height;
+    const zoom = this.camera.zoom;
+    const out: { x: number; yTop: number; yBottom: number }[] = [];
+    for (const f of this.fighters) {
+      const feet = h * 0.5 + (f.y - this.camera.y) * zoom;
+      const head = feet - (f.height || 88) * zoom;
+      out.push({ x: (w * 0.5 + (f.x - this.camera.x) * zoom) / w, yTop: head / h, yBottom: feet / h });
+    }
+    return out;
+  }
+
   public resetPracticeDummy(): void {
     if (this.config.mode !== 'practice') return;
     const d = this.fighters[1];
@@ -1711,7 +1796,8 @@ export class GameEngine {
   }
 
   public applyAuthoritativeMatchResult(result: MatchResult): void {
-    if (!this.isOnlineGuest || this.isMatchOver) return;
+    if (!this.isOnlineGuest || this.matchResultApplied) return;
+    this.matchResultApplied = true;
     this.isMatchOver = true;
     const localIdx = this.config.localPlayerIndex ?? 1;
     const localTeam: 0 | 1 = this.config.teamFighters?.[localIdx]?.team ?? 1;
@@ -1726,9 +1812,14 @@ export class GameEngine {
       result.highlights && result.highlights.length > 0
         ? result.highlights
         : this.comboRecorder.finalize(this.globalTime, this.map.id);
+    const koHighlight =
+      result.koHighlight ??
+      this.comboRecorder.buildNearKoClip(this.globalTime, this.map.id) ??
+      undefined;
     let nextResult: MatchResult = {
       ...result,
       highlights: highlights.length > 0 ? highlights : undefined,
+      koHighlight,
     };
     if (
       Array.isArray(result.raidContributions) &&
@@ -1768,8 +1859,8 @@ export class GameEngine {
         coinBreakdown: [
           {
             label: won
-              ? `Thưởng Đấu Online (Thắng: +${onlineTickets} Vé Gacha)`
-              : `Thưởng Đấu Online (Hoàn thành: +${onlineTickets} Vé Gacha)`,
+              ? 'Đấu Online (Không thưởng Vé Gacha — vé chỉ nhận khi đánh Boss)'
+              : 'Đấu Online (Không thưởng Vé Gacha — vé chỉ nhận khi đánh Boss)',
             amount: 0,
           },
         ],
@@ -1890,6 +1981,14 @@ export class GameEngine {
         kashimoOrbTargetX: Math.round(f.kashimoOrbTargetX),
         kashimoOrbTargetY: Math.round(f.kashimoOrbTargetY),
         kashimoStormTimer: r2(f.kashimoStormTimer),
+        modelSwapId: f.modelSwapId ?? null,
+        ryuHeat: Math.round(f.ryuHeat),
+        ryuOverheated: f.ryuOverheated,
+        ryuCombTimer: r2(f.ryuCombTimer),
+        ryuNicePoseTimer: r2(f.ryuNicePoseTimer),
+        ryuGraniteChargeTimer: f.ryuGraniteCharging ? r2(f.ryuGraniteHoldTimer) : 0,
+        ryuUnsatisfiedTimer: r2(f.ryuUnsatisfiedTimer),
+        ryuRageBeamTimer: r2(f.ryuRageBeamTimer),
         strangeIllusion:
           f.strangeIllusionTimer > 0
             ? {
@@ -2091,6 +2190,14 @@ export class GameEngine {
       out.kashimoOrbTargetY = nf.kashimoOrbTargetY;
     }
     if (nf.kashimoStormTimer) out.kashimoStormTimer = nf.kashimoStormTimer;
+    if (nf.modelSwapId) out.modelSwapId = nf.modelSwapId;
+    if (nf.ryuHeat) out.ryuHeat = nf.ryuHeat;
+    if (nf.ryuOverheated) out.ryuOverheated = true;
+    if (nf.ryuCombTimer) out.ryuCombTimer = nf.ryuCombTimer;
+    if (nf.ryuNicePoseTimer) out.ryuNicePoseTimer = nf.ryuNicePoseTimer;
+    if (nf.ryuGraniteChargeTimer) out.ryuGraniteChargeTimer = nf.ryuGraniteChargeTimer;
+    if (nf.ryuUnsatisfiedTimer) out.ryuUnsatisfiedTimer = nf.ryuUnsatisfiedTimer;
+    if (nf.ryuRageBeamTimer) out.ryuRageBeamTimer = nf.ryuRageBeamTimer;
     if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
     if (nf.activeBeam) out.activeBeam = nf.activeBeam;
     if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -2319,6 +2426,15 @@ export class GameEngine {
       f.kashimoOrbTargetX = nf.kashimoOrbTargetX || 0;
       f.kashimoOrbTargetY = nf.kashimoOrbTargetY || 0;
       f.kashimoStormTimer = nf.kashimoStormTimer || 0;
+      if (nf.modelSwapId !== undefined) f.modelSwapId = nf.modelSwapId ?? null;
+      f.ryuHeat = nf.ryuHeat ?? 0;
+      f.ryuOverheated = Boolean(nf.ryuOverheated);
+      f.ryuCombTimer = nf.ryuCombTimer ?? 0;
+      f.ryuNicePoseTimer = nf.ryuNicePoseTimer ?? 0;
+      f.ryuGraniteCharging = Boolean(nf.ryuGraniteChargeTimer && nf.ryuGraniteChargeTimer > 0);
+      f.ryuGraniteHoldTimer = nf.ryuGraniteChargeTimer ?? 0;
+      f.ryuUnsatisfiedTimer = nf.ryuUnsatisfiedTimer ?? 0;
+      f.ryuRageBeamTimer = nf.ryuRageBeamTimer ?? 0;
       f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
       f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
       f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
@@ -2678,6 +2794,7 @@ export class GameEngine {
     }
     this.globalTime += dt;
     this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - dt * 2.4);
+    this.tickFinisherFx(dt);
 
     if (this.rageCutin) {
       this.rageCutin.timer -= dt;
@@ -3574,12 +3691,222 @@ export class GameEngine {
       }
     }
 
-    // Active Beam update (Bò Chiến Binh Milk Beam)
+    // Active Beam update (Bò Chiến Binh Milk Beam, Ryu Rage Beam, etc.)
     if (f.activeBeam) {
       f.activeBeam.timer -= dt;
       f.activeBeam.tickAccum += dt;
       if (f.activeBeam.timer <= 0) {
         f.activeBeam = null;
+      }
+    }
+
+    // Ryu (Jujutsu Kaisen) Overheat, Comb Hair, Nice Pose, Unsatisfied & Appetizer sequential timers
+    if (f.def.id === 'ryu') {
+      const rs = this.readRyuState(f);
+      const events = stepRyuTimers(rs, dt);
+      this.writeRyuState(f, rs);
+      if (events.startedCombAfterRage) {
+        f.actionLockTimer = RYU_CONSTANTS.COMB_HAIR_ANIM_SEC;
+        f.vx = 0;
+        this.pool.spawnFloatingText(f.x, f.y - 118, 'QUÁ NHIỆT 100%! CHẢI TÓC (2.25s)', '#F43F5E', true, 1.18);
+      }
+      if (events.finishedCombReset) {
+        this.pool.spawnFloatingText(f.x, f.y - 112, 'GIẢM NHIỆT VỀ 0%!', '#34D399', true, 1.05);
+      }
+
+      // Unsatisfied: teleport behind -> 2 blue punches -> uppercut launch -> jump up lightning punch (1.0s anim/lock, 300 total dmg, full stun, guard break)
+      if (f.ryuUnsatisfiedTimer > 0 && f.hp > 0) {
+        f.ryuUnsatisfiedTick -= dt;
+        f.animState = 'skill';
+        f.actionLockTimer = Math.max(f.actionLockTimer, f.ryuUnsatisfiedTimer);
+        const enemies = this.getEnemies(f, true).filter((e) => e.hp > 0);
+        const target =
+          enemies.sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0] || null;
+        if (target && f.ryuUnsatisfiedStep >= 1) {
+          target.stunTimer = Math.max(target.stunTimer, Math.max(0.15, f.ryuUnsatisfiedTimer));
+          if (target.isBlocking) {
+            target.isBlocking = false;
+          }
+        }
+        if (f.ryuUnsatisfiedTick <= 0 && f.ryuUnsatisfiedStep < 5) {
+          const step = f.ryuUnsatisfiedStep;
+          const remainingStun = Math.max(0.2, f.ryuUnsatisfiedTimer);
+          const cId = f.ryuUnsatisfiedCastId || ++this.skillCastSeq;
+          f.ryuUnsatisfiedStep += 1;
+
+          if (step === 0) {
+            // Step 0 (0.00s): Teleport behind enemy & break guard / initiate full 1.0s stun
+            f.ryuUnsatisfiedTick = 0.16;
+            if (target) {
+              const approachDir = target.x >= f.x ? 1 : -1;
+              this.pool.spawnBurst(f.x, f.y - 46, 12, '#38BDF8', 60, 220, 3, 7, 0.24, this.settings.graphicsQuality, 'spark', 0);
+              f.x = Math.max(52, Math.min(this.map.worldWidth - 52, target.x + approachDir * 56));
+              f.y = target.y;
+              f.vx = 0;
+              f.vy = 0;
+              f.facing = (-approachDir) as 1 | -1;
+              target.isBlocking = false;
+              target.stunTimer = Math.max(target.stunTimer, remainingStun);
+              this.pool.spawnBurst(f.x, f.y - 46, 14, '#38BDF8', 80, 240, 3, 7, 0.26, this.settings.graphicsQuality, 'spark', 0);
+            }
+            this.playSfx('teleport');
+            this.triggerShake(5, 0.12);
+            this.pool.spawnFloatingText(f.x, f.y - 118, 'TỐC BIẾN!', '#38BDF8', true, 1.08);
+          } else if (step === 1 || step === 2) {
+            // Steps 1 & 2 (0.16s, 0.32s): Two fast blue-energy punches from behind (60 dmg each, guard break, full stun)
+            f.ryuUnsatisfiedTick = step === 1 ? 0.16 : 0.18;
+            const stepDmg = RYU_CONSTANTS.UNSATISFIED_HIT_DAMAGES[step - 1];
+            if (target) {
+              const approachDir = target.x >= f.x ? 1 : -1;
+              f.facing = approachDir as 1 | -1;
+              f.x = Math.max(52, Math.min(this.map.worldWidth - 52, target.x - approachDir * 54));
+              f.y = target.y;
+              f.vx = 0;
+              f.vy = 0;
+            }
+            const reachX = f.x + f.facing * 56;
+            this.playSfx('heavy');
+            this.triggerShake(7, 0.14);
+            this.pool.spawnBurst(reachX, f.y - 48, 14, '#38BDF8', 80, 240, 3, 7, 0.26, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnSlashTrail(reachX, f.y - 48, f.facing === 1 ? 0 : Math.PI, 72, '#38BDF8');
+            for (const enemy of this.getEnemies(f, true)) {
+              if (enemy.hp > 0 && Math.abs(enemy.x - f.x) < 175 && Math.abs(enemy.y - f.y) < 115) {
+                this.applyDamage(
+                  f,
+                  enemy,
+                  stepDmg,
+                  'ryu_unsatisfied',
+                  'chaos',
+                  f.facing * 70,
+                  -35,
+                  false,
+                  remainingStun,
+                  true,
+                  false,
+                  cId
+                );
+              }
+            }
+          } else if (step === 3) {
+            // Step 3 (0.50s): Uppercut launch into the sky (60 dmg, guard break, full stun)
+            f.ryuUnsatisfiedTick = 0.24;
+            const stepDmg = RYU_CONSTANTS.UNSATISFIED_HIT_DAMAGES[2];
+            if (target) {
+              const approachDir = target.x >= f.x ? 1 : -1;
+              f.facing = approachDir as 1 | -1;
+              f.x = Math.max(52, Math.min(this.map.worldWidth - 52, target.x - approachDir * 50));
+              f.y = target.y;
+            }
+            f.vx = 0;
+            f.vy = -260;
+            f.grounded = false;
+            const reachX = f.x + f.facing * 54;
+            this.playSfx('heavy');
+            this.triggerShake(9, 0.2);
+            this.pool.spawnBurst(reachX, f.y - 60, 18, '#38BDF8', 100, 290, 3, 8, 0.36, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnSlashTrail(reachX, f.y - 64, -Math.PI / 2, 92, '#38BDF8');
+            this.pool.spawnFloatingText(f.x, f.y - 122, 'HẤT TUNG!', '#38BDF8', true, 1.16);
+            for (const enemy of this.getEnemies(f, true)) {
+              if (enemy.hp > 0 && Math.abs(enemy.x - f.x) < 175 && Math.abs(enemy.y - f.y) < 125) {
+                this.applyDamage(
+                  f,
+                  enemy,
+                  stepDmg,
+                  'ryu_unsatisfied',
+                  'chaos',
+                  0,
+                  -660,
+                  false,
+                  remainingStun,
+                  true,
+                  false,
+                  cId
+                );
+              }
+            }
+          } else {
+            // Step 4: Jump up into the air and punch a devastating lightning bolt! (120 dmg, electric, guard break, full stun)
+            f.ryuUnsatisfiedTick = 99;
+            const stepDmg = RYU_CONSTANTS.UNSATISFIED_HIT_DAMAGES[3];
+            if (target) {
+              const approachDir = target.x >= f.x ? 1 : -1;
+              f.facing = approachDir as 1 | -1;
+              f.x = Math.max(52, Math.min(this.map.worldWidth - 52, target.x - approachDir * 52));
+              f.y = Math.max(95, target.y - 32);
+            }
+            f.vx = 0;
+            f.vy = -120;
+            f.grounded = false;
+            const reachX = f.x + f.facing * 56;
+            this.playSfx('electric');
+            this.triggerShake(15, 0.36);
+            this.pool.spawnExplosion(reachX + f.facing * 12, f.y - 48, 145, '#38BDF8', this.settings.graphicsQuality);
+            this.pool.spawnBurst(reachX, f.y - 48, 26, '#FEF08A', 120, 380, 4, 9, 0.45, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnBurst(reachX, f.y - 48, 16, '#38BDF8', 90, 310, 3, 8, 0.42, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnFloatingText(f.x, f.y - 126, 'UNSATISFIED! CÚ ĐẤM SÉT!', '#FEF08A', true, 1.28);
+            for (const enemy of this.getEnemies(f, true)) {
+              if (enemy.hp > 0 && Math.abs(enemy.x - f.x) < 195 && Math.abs(enemy.y - f.y) < 165) {
+                this.applyDamage(
+                  f,
+                  enemy,
+                  stepDmg,
+                  'ryu_unsatisfied',
+                  'electric',
+                  f.facing * 320,
+                  420,
+                  true,
+                  remainingStun,
+                  true,
+                  false,
+                  cId
+                );
+              }
+            }
+          }
+        }
+      }
+
+      // Appetizer: 3 fast horizontal Granite Blast beams forward from forehead (26 dmg each, blockable)
+      if (f.ryuAppetizerRemaining > 0 && f.hp > 0) {
+        f.ryuAppetizerTimer -= dt;
+        if (f.ryuAppetizerTimer <= 0) {
+          const shotIdx = 3 - f.ryuAppetizerRemaining;
+          f.ryuAppetizerRemaining -= 1;
+          f.ryuAppetizerTimer = 0.22;
+          const angle = f.facing === 1 ? 0 : Math.PI;
+          const speed = 1150;
+          const spawnY = f.y - 76 + (shotIdx - 1) * 14;
+          this.playSfx('explosion');
+          this.triggerShake(5, 0.12);
+          this.pool.spawnProjectile({
+            id: this.nextUid('ryu_app'),
+            ownerIndex: f.index,
+            skillId: 'ryu_appetizer',
+            castId: f.ryuAppetizerCastId || ++this.skillCastSeq,
+            element: 'chaos',
+            x: f.x + f.facing * 24,
+            y: spawnY,
+            vx: f.facing * speed,
+            vy: 0,
+            radius: 22,
+            damage: RYU_CONSTANTS.APPETIZER_BEAM_DAMAGE,
+            knockbackX: f.facing * 200,
+            knockbackY: -80,
+            life: 1.0,
+            maxLife: 1.0,
+            color: '#E879F9',
+            kind: 'ryu_granite_beam',
+            gravity: 0,
+            bounces: 0,
+            piercing: true,
+            guardBreak: false,
+            stunDuration: 0.45,
+            angle,
+          });
+          if (shotIdx === 0) {
+            this.pool.spawnFloatingText(f.x, f.y - 122, 'APPETIZER! (3 TIA NGANG)', '#E879F9', true, 1.08);
+          }
+        }
       }
     }
 
@@ -4155,6 +4482,55 @@ export class GameEngine {
       }
     }
 
+    // Ryu Granite Blast Tap (37.5 dmg, 0.5s CD, breaks block, +5% heat) vs Hold (75 dmg, 1.1s charge & lock, 0.5s CD, breaks block, +20% heat)
+    if (f.def.id === 'ryu') {
+      const [s1Locked] = getRyuSkillLocks(this.readRyuState(f));
+      const canStartGranite =
+        !s1Locked &&
+        f.skillCooldowns[0] <= 0 &&
+        !f.isBlocking &&
+        f.actionLockTimer <= 0 &&
+        f.ryuCombTimer <= 0 &&
+        f.ryuNicePoseTimer <= 0 &&
+        f.ryuUnsatisfiedTimer <= 0 &&
+        f.ryuRageBeamTimer <= 0;
+      if (f.ryuGraniteCharging) {
+        f.ryuGraniteHoldTimer += dt;
+        f.animState = 'skill';
+        f.vx *= Math.pow(0.01, dt);
+        f.actionLockTimer = Math.max(
+          f.actionLockTimer,
+          Math.max(0, RYU_CONSTANTS.GRANITE_HOLD_CHARGE_SEC - f.ryuGraniteHoldTimer)
+        );
+        if (f.ryuGraniteHoldTimer >= RYU_CONSTANTS.GRANITE_HOLD_CHARGE_SEC) {
+          f.ryuGraniteCharging = false;
+          f.ryuGraniteHeld = false;
+          f.ryuGraniteHoldTimer = 0;
+          this.fireRyuGraniteBlast(f, true);
+        }
+      } else if (f.ryuGraniteHeld) {
+        f.ryuGraniteHoldTimer += dt;
+        if (!inp.skill1) {
+          f.ryuGraniteHeld = false;
+          f.ryuGraniteHoldTimer = 0;
+          if (!s1Locked && f.skillCooldowns[0] <= 0) {
+            this.fireRyuGraniteBlast(f, false);
+          }
+        } else if (f.ryuGraniteHoldTimer >= 0.22) {
+          f.ryuGraniteCharging = true;
+          f.actionLockTimer = Math.max(
+            0,
+            RYU_CONSTANTS.GRANITE_HOLD_CHARGE_SEC - f.ryuGraniteHoldTimer
+          );
+          f.vx = 0;
+          this.pool.spawnFloatingText(f.x, f.y - 114, 'TÍCH LỰC GRANITE BLAST (1.1s)!', '#F472B6', true, 1.05);
+        }
+      } else if (inp.justPressed.skill1 && canStartGranite) {
+        f.ryuGraniteHeld = true;
+        f.ryuGraniteHoldTimer = 0;
+      }
+    }
+
     // Blocking (disabled while rooted by grass trap!)
     f.isBlocking =
       inp.block &&
@@ -4502,7 +4878,9 @@ export class GameEngine {
       f.actionLockTimer = 0;
       f.milkCharge = 0;
       f.activeHitbox.active = false;
-      f.vx = f.facing * 760;
+      const isExpertBossDash =
+        f.def.id === RAID_BOSS_ID && !this.isRaidCoop && this.config.botDifficulty === 'expert';
+      f.vx = f.facing * 760 * (isExpertBossDash ? RAID_BALANCE.EXPERT_BOSS_BUFF_MULT : 1);
       f.vy = Math.min(f.vy, 0);
       f.squashX = 1.25;
       f.squashY = 0.82;
@@ -4526,6 +4904,8 @@ export class GameEngine {
       f.def.id === 'banana_guy' && f.isRageActive && f.bananaBunchActive;
     const bananaRageC2Locked =
       f.def.id === 'banana_guy' && f.isRageActive && f.bananaBunchDepleted;
+    const ryuLocks =
+      f.def.id === 'ryu' ? getRyuSkillLocks(this.readRyuState(f)) : ([false, false, false] as [boolean, boolean, boolean]);
     const canCastSkill =
       !gojoSkillsLocked &&
       !boBeamSkillsLocked &&
@@ -4533,11 +4913,24 @@ export class GameEngine {
       !f.isBlocking &&
       f.rollingTimer <= 0;
     if (canCastSkill) {
-      if (f.def.id !== 'bo_chien_binh' && !bananaGreenLocked && !bananaRageC1Locked && inp.justPressed.skill1 && f.skillCooldowns[0] <= 0) {
+      if (
+        f.def.id !== 'bo_chien_binh' &&
+        f.def.id !== 'ryu' &&
+        !bananaGreenLocked &&
+        !bananaRageC1Locked &&
+        inp.justPressed.skill1 &&
+        f.skillCooldowns[0] <= 0
+      ) {
         this.executeSkill(f, opp, 0);
-      } else if (!bananaGreenLocked && !bananaRageC2Locked && inp.justPressed.skill2 && f.skillCooldowns[1] <= 0) {
+      } else if (
+        !bananaGreenLocked &&
+        !bananaRageC2Locked &&
+        !ryuLocks[1] &&
+        inp.justPressed.skill2 &&
+        f.skillCooldowns[1] <= 0
+      ) {
         this.executeSkill(f, opp, 1);
-      } else if (inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
+      } else if (!ryuLocks[2] && inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
         this.executeSkill(f, opp, 2);
       }
     }
@@ -4727,6 +5120,27 @@ export class GameEngine {
   }
 
   private performBasicAttack(f: FighterEntity, holdingUp: boolean): void {
+    // Ryu Passive: double-jump + normal attack in air -> "tạo dáng nice!", -60% heat, 1.0s lock
+    if (f.def.id === 'ryu' && !f.grounded && f.jumpsUsed >= 2) {
+      const rs = this.readRyuState(f);
+      const res = triggerRyuNicePose(rs, {
+        grounded: f.grounded,
+        jumpsUsed: f.jumpsUsed,
+        actionLockTimer: f.actionLockTimer,
+      });
+      if (res.ok) {
+        this.writeRyuState(f, rs);
+        f.actionLockTimer = res.actionLockSec;
+        f.attackCooldown = res.actionLockSec;
+        f.vx *= 0.25;
+        f.vy = Math.min(f.vy, -80);
+        f.activeHitbox.active = false;
+        this.playSfx('heal');
+        this.pool.spawnBurst(f.x, f.y - 54, 14, '#F472B6', 60, 200, 3, 7, 0.45, this.settings.graphicsQuality, 'spark', -20);
+        this.pool.spawnFloatingText(f.x, f.y - 118, 'tạo dáng nice! (-60% nhiệt)', '#F472B6', true, 1.24);
+        return;
+      }
+    }
     const isThirdHit = f.attackStep === 2;
     const isLauncher = holdingUp || isThirdHit;
     const isBigGoku = f.def.id === 'goku' && f.isRageActive;
@@ -4764,6 +5178,14 @@ export class GameEngine {
     f.canCancelToSkill = true;
     f.attackResetTimer = isThirdHit ? 0 : 0.75;
     f.attackStep = ((f.attackStep + 1) % 3) as 0 | 1 | 2;
+    if (isRaidBoss) {
+      this.raidBossAttackBurstCount += 1;
+      if (this.raidBossAttackBurstCount >= 3) {
+        this.raidBossAttackBurstCount = 0;
+        f.attackCooldown = 4.0;
+        f.attackResetTimer = 0;
+      }
+    }
     f.vx = f.facing * (isLauncher ? 160 : 120);
 
     f.activeHitbox = {
@@ -4795,6 +5217,52 @@ export class GameEngine {
 
   private activateRage(f: FighterEntity): void {
     if (f.def.id === RAID_BOSS_ID) return;
+    if (f.def.id === 'ryu') {
+      // Ryu Rage: 3.0s ultra-wide long-range beam, empties Rage (0), sets heat to 100%, then 2.25s comb reset
+      const rs = this.readRyuState(f);
+      const rageRes = triggerRyuRage(rs);
+      this.writeRyuState(f, rs);
+      f.rageUsed += 1;
+      f.rage = rageRes.rageAfter;
+      f.isRageActive = false;
+      f.rageRemaining = 0;
+      f.actionLockTimer = rageRes.actionLockSec;
+      f.vx = 0;
+      f.activeHitbox.active = false;
+      f.canCancelToSkill = false;
+      f.invulnTimer = 0.45;
+      f.activeBeam = {
+        timer: rageRes.beamDurationSec,
+        maxTimer: rageRes.beamDurationSec,
+        dir: f.facing,
+        length: 1600,
+        thickness: 120,
+        damagePerSecond: RYU_CONSTANTS.RAGE_BEAM_DAMAGE_PER_SEC,
+        tickAccum: 0.15,
+        color: '#EC4899',
+        skillId: 'ryu_rage_beam',
+        castId: ++this.skillCastSeq,
+        startedAt: this.globalTime,
+      };
+      this.playSfx('rage');
+      this.triggerShake(16, 0.55);
+      this.triggerFlash('#EC4899', 0.42);
+      this.pool.spawnExplosion(f.x + f.facing * 45, f.y - 54, 130, '#EC4899', this.settings.graphicsQuality);
+      this.pool.spawnFloatingText(f.x, f.y - 122, 'NỘ: GRANITE BLAST CỰC ĐẠI (3s)!', '#F472B6', true, 1.32);
+      if (!this.isDemo || (this.isSkillPreview && this.previewMode === 'rage')) {
+        this.rageCutin = {
+          charId: f.def.id,
+          charName: f.def.name,
+          rageName: f.def.rageName,
+          primaryColor: f.def.primaryColor,
+          accentColor: f.def.accentColor,
+          timer: 1.4,
+          duration: 1.4,
+        };
+        this.emitHud();
+      }
+      return;
+    }
     f.isRageActive = true;
     f.rageUsed += 1;
     f.rageRemaining = f.def.id === 'sukuna' ? 8.5 : 10.0;
@@ -4964,6 +5432,13 @@ export class GameEngine {
       if (f.greenBananaTimer > 0 && (slot === 0 || slot === 1)) return;
       if (f.isRageActive && f.bananaBunchActive && slot === 0) return;
       if (f.isRageActive && f.bananaBunchDepleted && slot === 1) return;
+    }
+    if (f.def.id === 'ryu') {
+      const locks = getRyuSkillLocks(this.readRyuState(f));
+      if (locks[slot]) return;
+      if (f.ryuCombTimer > 0 || f.ryuNicePoseTimer > 0 || f.ryuUnsatisfiedTimer > 0 || f.ryuRageBeamTimer > 0) {
+        return;
+      }
     }
     f.canCancelToSkill = false;
     f.activeHitbox.active = false;
@@ -7791,6 +8266,120 @@ export class GameEngine {
           }
         }
         break;
+
+      // 25. RYU (Ishigori Ryu · Jujutsu Kaisen · Overheat Kit)
+      case 'ryu': {
+        if (slot === 0) {
+          this.fireRyuGraniteBlast(f, false);
+        } else if (slot === 1) {
+          // Unsatisfied: teleport behind -> 2 punches -> uppercut launch -> jump lightning punch (1.0s anim/lock, 300 total dmg, full stun, 10s CD, guard break)
+          f.skillCooldowns[1] = RYU_CONSTANTS.UNSATISFIED_COOLDOWN;
+          f.ryuUnsatisfiedTimer = RYU_CONSTANTS.UNSATISFIED_ANIM_SEC;
+          f.ryuUnsatisfiedTick = 0;
+          f.ryuUnsatisfiedStep = 0;
+          f.ryuUnsatisfiedCastId = castId;
+          f.actionLockTimer = RYU_CONSTANTS.UNSATISFIED_ANIM_SEC;
+          f.vx = 0;
+          this.playSfx('teleport');
+        } else {
+          // Appetizer: 3 vertical Granite Blast beams upward, 39 dmg each, 8s CD, blockable, +30% heat
+          f.skillCooldowns[2] = RYU_CONSTANTS.APPETIZER_COOLDOWN;
+          f.ryuAppetizerRemaining = RYU_CONSTANTS.APPETIZER_BEAM_COUNT;
+          f.ryuAppetizerTimer = 0;
+          f.ryuAppetizerCastId = castId;
+          f.actionLockTimer = RYU_CONSTANTS.APPETIZER_ANIM_SEC;
+          f.vx = 0;
+          const rs = this.readRyuState(f);
+          const heatRes = addRyuHeat(rs, RYU_CONSTANTS.APPETIZER_HEAT);
+          this.writeRyuState(f, rs);
+          if (heatRes.triggeredOverheat) {
+            f.actionLockTimer = Math.max(f.actionLockTimer, heatRes.actionLockSec);
+            this.pool.spawnFloatingText(f.x, f.y - 118, 'QUÁ NHIỆT 100%! CHẢI TÓC (2.25s)', '#F43F5E', true, 1.18);
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  private readRyuState(f: FighterEntity): RyuHeatState {
+    return {
+      heat: f.ryuHeat,
+      overheated: f.ryuOverheated,
+      combTimer: f.ryuCombTimer,
+      nicePoseTimer: f.ryuNicePoseTimer,
+      graniteHoldTimer: f.ryuGraniteHoldTimer,
+      graniteCharging: f.ryuGraniteCharging,
+      unsatisfiedTimer: f.ryuUnsatisfiedTimer,
+      rageBeamTimer: f.ryuRageBeamTimer,
+      pendingCombAfterRage: f.ryuPendingCombAfterRage,
+    };
+  }
+
+  private writeRyuState(f: FighterEntity, s: RyuHeatState): void {
+    f.ryuHeat = s.heat;
+    f.ryuOverheated = s.overheated;
+    f.ryuCombTimer = s.combTimer;
+    f.ryuNicePoseTimer = s.nicePoseTimer;
+    f.ryuGraniteHoldTimer = s.graniteHoldTimer;
+    f.ryuGraniteCharging = s.graniteCharging;
+    f.ryuUnsatisfiedTimer = s.unsatisfiedTimer;
+    f.ryuRageBeamTimer = s.rageBeamTimer;
+    f.ryuPendingCombAfterRage = s.pendingCombAfterRage;
+  }
+
+  private fireRyuGraniteBlast(f: FighterEntity, isHold: boolean): void {
+    const castId = ++this.skillCastSeq;
+    const dmg = isHold ? RYU_CONSTANTS.GRANITE_HOLD_DAMAGE : RYU_CONSTANTS.GRANITE_TAP_DAMAGE;
+    f.skillCooldowns[0] = isHold ? RYU_CONSTANTS.GRANITE_HOLD_COOLDOWN : RYU_CONSTANTS.GRANITE_TAP_COOLDOWN;
+    f.skillsUsed += 1;
+    f.lastActionType = 'skill';
+    f.actionLockTimer = isHold ? 0.25 : 0.2;
+    this.playSfx(isHold ? 'explosion' : 'heavy');
+    this.triggerShake(isHold ? 9 : 4.5, isHold ? 0.22 : 0.12);
+    this.pool.spawnProjectile({
+      id: this.nextUid('ryu_gb'),
+      ownerIndex: f.index,
+      skillId: 'ryu_granite_blast',
+      castId,
+      element: 'chaos',
+      x: f.x + f.facing * 26,
+      y: f.y - 74,
+      vx: f.facing * (isHold ? 1240 : 1080),
+      vy: 0,
+      radius: isHold ? 32 : 20,
+      damage: dmg,
+      knockbackX: f.facing * (isHold ? 340 : 190),
+      knockbackY: isHold ? -180 : -80,
+      life: 1.15,
+      maxLife: 1.15,
+      color: isHold ? '#EC4899' : '#F472B6',
+      kind: 'ryu_granite_beam',
+      gravity: 0,
+      bounces: 0,
+      piercing: true,
+      guardBreak: true,
+      stunDuration: isHold ? 0.85 : 0.45,
+      angle: f.facing === 1 ? 0 : Math.PI,
+    });
+    this.pool.spawnFloatingText(
+      f.x,
+      f.y - 114,
+      isHold ? 'GRANITE BLAST MAX (75 DMG)!' : 'GRANITE BLAST (37.5 DMG)!',
+      '#F472B6',
+      isHold,
+      isHold ? 1.18 : 1.0
+    );
+    const rs = this.readRyuState(f);
+    const heatRes = addRyuHeat(
+      rs,
+      isHold ? RYU_CONSTANTS.GRANITE_HOLD_HEAT : RYU_CONSTANTS.GRANITE_TAP_HEAT
+    );
+    this.writeRyuState(f, rs);
+    if (heatRes.triggeredOverheat) {
+      f.actionLockTimer = heatRes.actionLockSec;
+      f.vx = 0;
+      this.pool.spawnFloatingText(f.x, f.y - 134, 'QUÁ NHIỆT 100%! CHẢI TÓC (2.25s)', '#F43F5E', true, 1.2);
     }
   }
 
@@ -7801,8 +8390,9 @@ export class GameEngine {
     const castId = f.sukunaBarrageCastId;
 
     if (kind === 'rush') {
-      if (Math.abs(opp.x - f.x) > 58 && Math.abs(opp.x - f.x) < 260) {
-        f.vx = f.facing * 420;
+      const distX = Math.abs(opp.x - f.x);
+      if (opp.hp > 0 && distX < 300) {
+        f.vx = f.facing * (distX > 62 ? 430 : 250);
       } else {
         f.vx *= Math.pow(0.08, dt);
       }
@@ -7814,25 +8404,27 @@ export class GameEngine {
         f.sukunaBarrageTick = 0.14;
         const reachX = Math.abs(opp.x - f.x);
         const reachY = Math.abs(opp.y - f.y);
-        if (opp.hp > 0 && reachX < 98 && reachY < 86 && Math.sign(opp.x - f.x || f.facing) === f.facing) {
+        const pushX = f.facing * (isLast ? 480 : 260);
+        const pushY = isLast ? -270 : -65;
+        if (opp.hp > 0 && reachX < 122 && reachY < 86 && Math.sign(opp.x - f.x || f.facing) === f.facing) {
           this.applyDamage(
             f,
             opp,
             f.baseDamage * (isLast ? 0.7 : 0.34),
             'suku_rush',
             'physical',
-            f.facing * (isLast ? 340 : 45),
-            isLast ? -230 : -40,
+            pushX,
+            pushY,
             isLast,
-            isLast ? 0.55 : 0.35,
+            isLast ? 0.65 : 0.35,
             false,
             false,
             castId
           );
         }
         for (const m of this.minions) {
-          if (this.isEnemyMinion(f, m) && m.hp > 0 && Math.abs(m.x - f.x) < 98 && Math.abs(m.y - f.y) < 86) {
-            this.applyDamageToMinion(f, m, f.baseDamage * (isLast ? 0.7 : 0.34), 'physical', f.facing * (isLast ? 340 : 45), isLast ? -230 : -40, 0.35, isLast);
+          if (this.isEnemyMinion(f, m) && m.hp > 0 && Math.abs(m.x - f.x) < 122 && Math.abs(m.y - f.y) < 86) {
+            this.applyDamageToMinion(f, m, f.baseDamage * (isLast ? 0.7 : 0.34), 'physical', pushX, pushY, 0.35, isLast);
           }
         }
         this.pool.spawnSlashTrail(f.x + f.facing * 44, f.y - 46 + (Math.random() - 0.5) * 26, (Math.random() - 0.5) * 0.6, 54, '#F43F5E');
@@ -8390,7 +8982,7 @@ export class GameEngine {
         this.playSfx('rage');
         this.triggerShake(10, 0.35);
         this.pool.spawnBurst(clashX, clashY, 18, '#FDE047', 110, 320, 4, 9, 0.42, this.settings.graphicsQuality, 'spark', 20);
-        this.pool.spawnFloatingText(clashX, clashY - 96, '⚡ ĐỌ LASER CHUỐI VS BEAM SỮA! ⚡', '#FDE047', true, 1.32);
+        this.pool.spawnFloatingText(clashX, clashY - 96, 'ĐỌ LASER CHUỐI VS BEAM SỮA! ⚡', '#FDE047', true, 1.32);
         return;
       }
     }
@@ -9151,7 +9743,10 @@ export class GameEngine {
           (this.raidBossComboHitsTaken >= 4 || (defender.stunTimer > 0.45 && this.raidBossComboHitsTaken >= 2))
         ) {
           this.raidBossComboHitsTaken = 0;
-          this.raidBossAdaptationCooldown = defender.bossPhase >= 3 ? 3.2 : 4.2;
+          const isExpertBossAdapt = !this.isRaidCoop && this.config.botDifficulty === 'expert';
+          this.raidBossAdaptationCooldown =
+            (defender.bossPhase >= 3 ? 3.2 : 4.2) *
+            (isExpertBossAdapt ? RAID_BALANCE.EXPERT_BOSS_CD_MULT : 1);
           defender.stunTimer = 0;
           defender.freezeTimer = 0;
           defender.rootTimer = 0;
@@ -9213,7 +9808,9 @@ export class GameEngine {
             });
           }
 
-          this.raidBossAiTimer = Math.min(this.raidBossAiTimer, 0.35);
+          if (this.raidBossSkillBusyTimer <= 0 && !this.raidTelegraphs.some((t) => t.kind !== 'pillars')) {
+            this.raidBossAiTimer = Math.min(this.raidBossAiTimer, 0.35);
+          }
         }
       }
       if (this.isRaidCoop && defender.team === 0 && defender.hp <= 0 && !defender.isDowned) {
@@ -11127,6 +11724,73 @@ export class GameEngine {
     }
   }
 
+  /** Id cosmetic "hiệu ứng thắng / kết liễu" mà người chơi này đang trang bị */
+  private getFighterVictoryEffectId(f: FighterEntity): string | null {
+    const i = f.index;
+    return (
+      this.config.teamFighters?.[i]?.victoryEffectId ??
+      (i === 0 ? this.config.p1VictoryEffect : i === 1 ? this.config.p2VictoryEffect : null) ??
+      null
+    );
+  }
+
+  /** Kích hoạt hiệu ứng kết liễu tại chỗ đối thủ vừa gục (chỉ khi người hạ gục có trang bị) */
+  private spawnFinisherFx(killer: FighterEntity | undefined): void {
+    if (!killer || this.isHeadless || this.isDemo || this.isSkillPreview) return;
+    const cos = getCosmeticById(this.getFighterVictoryEffectId(killer));
+    const kind = cos?.victoryKind;
+    if (!cos || !isFinisherKind(kind)) return;
+    const enemies = this.fighters.filter((f) => f.team !== killer.team);
+    const victim = [...enemies].reverse().find((f) => f.hp <= 0) ?? enemies[enemies.length - 1];
+    if (!victim) return;
+    this.finisherFx = createFinisherFx(
+      kind,
+      victim.x,
+      victim.y,
+      victim.index,
+      cos.primaryColor,
+      cos.secondaryColor
+    );
+  }
+
+  private tickFinisherFx(dt: number): void {
+    const fx = this.finisherFx;
+    if (!fx) return;
+    fx.t += dt;
+    if (!fx.struck) {
+      if (fx.kind === 'lightning_strike' && fx.t >= LIGHTNING_FIRST_STRIKE) {
+        fx.struck = true;
+        this.triggerShake(10, 0.35);
+        this.screenFlashAlpha = 0.7;
+        this.screenFlashColor = fx.primary;
+        this.playSfx('heavy');
+      } else if (fx.kind === 'gold_fireworks' && fx.t >= FIREWORK_BURST_AT) {
+        fx.struck = true;
+        this.triggerShake(6, 0.25);
+        this.screenFlashAlpha = 0.35;
+        this.screenFlashColor = '#FEF08A';
+        this.playSfx('heavy');
+      } else if (fx.kind === 'sakura_petals' && fx.t >= SAKURA_GUST_AT) {
+        fx.struck = true;
+        this.triggerShake(4, 0.2);
+        this.screenFlashAlpha = 0.22;
+        this.screenFlashColor = '#FBCFE8';
+      } else if (fx.kind === 'void_rift' && fx.t >= VOID_RIFT_PULL_START) {
+        fx.struck = true;
+        this.triggerShake(9, 0.4);
+        this.screenFlashAlpha = 0.42;
+        this.screenFlashColor = '#C084FC';
+        this.playSfx('heavy');
+      } else if (fx.kind === 'angelic_light' && fx.t >= ANGELIC_ASCEND_START) {
+        fx.struck = true;
+        this.triggerShake(5, 0.3);
+        this.screenFlashAlpha = 0.45;
+        this.screenFlashColor = '#FEF9C3';
+      }
+    }
+    if (fx.t > fx.duration) this.finisherFx = null;
+  }
+
   private handleRoundKO(): void {
     this.playSfx('heavy');
     this.triggerShake(14, 0.4);
@@ -11137,10 +11801,12 @@ export class GameEngine {
       this.addTeamRoundWin(1);
       const killer = this.fighters.find((f) => f.team === 1 && f.hp > 0);
       if (killer) killer.kills += 1;
+      this.spawnFinisherFx(killer);
     } else if (blueAlive === 0 && redAlive > 0) {
       this.addTeamRoundWin(0);
       const killer = this.fighters.find((f) => f.team === 0 && f.hp > 0 && !f.isDowned);
       if (killer) killer.kills += 1;
+      this.spawnFinisherFx(killer);
       this.recordRedRoundExpertFlags();
     } else {
       // Double KO
@@ -11211,6 +11877,7 @@ export class GameEngine {
     this.currentRound += 1;
     this.roundIntroTimer = 1.4;
     this.rageCutin = null;
+    this.finisherFx = null;
     this.timeRemaining = this.config.roundTime === 0 ? -1 : this.config.roundTime;
     this.zones = [];
     this.minions = [];
@@ -11219,6 +11886,9 @@ export class GameEngine {
     this.raidBossSkillCooldowns = {};
     this.raidBossShadowCooldown = 0;
     this.raidBossAdaptationCooldown = 0;
+    this.raidBossAttackBurstCount = 0;
+    this.raidBossSkillBusyTimer = 0;
+    this.raidCurrentCastSkillName = null;
     this.raidBossAiTimer = 1.4;
 
     const redCount = this.fighters.filter((f) => f.team === 0).length;
@@ -11350,6 +12020,22 @@ export class GameEngine {
       f.gokuSlamTimer = 0;
       f.gokuSlamTriggered = false;
       f.gokuSlamCastId = 0;
+      f.ryuHeat = 0;
+      f.ryuOverheated = false;
+      f.ryuCombTimer = 0;
+      f.ryuNicePoseTimer = 0;
+      f.ryuGraniteHoldTimer = 0;
+      f.ryuGraniteCharging = false;
+      f.ryuGraniteHeld = false;
+      f.ryuUnsatisfiedTimer = 0;
+      f.ryuUnsatisfiedTick = 0;
+      f.ryuUnsatisfiedStep = 0;
+      f.ryuUnsatisfiedCastId = 0;
+      f.ryuAppetizerRemaining = 0;
+      f.ryuAppetizerTimer = 0;
+      f.ryuAppetizerCastId = 0;
+      f.ryuRageBeamTimer = 0;
+      f.ryuPendingCombAfterRage = false;
     }
     this.raidBlessingCooldown = 9;
     this.resetStageHazards();
@@ -11442,7 +12128,7 @@ export class GameEngine {
             : this.config.mode === 'online_spectator'
               ? 'Khán giả Online (Không tính xu)'
               : this.isOnlineHost || this.isOnlineGuest
-                ? 'Đấu Online (Thưởng Vé Gacha theo kết quả)'
+                ? 'Đấu Online (Không thưởng Vé Gacha — vé chỉ nhận khi đánh Boss)'
                 : 'Chế độ 1v1 Đối Kháng (Không thưởng xu)',
         amount: 0,
       });
@@ -11620,6 +12306,10 @@ export class GameEngine {
       this.isDemo || this.isSkillPreview || this.isHeadless
         ? undefined
         : this.comboRecorder.finalize(this.globalTime, this.map.id);
+    const koHighlight =
+      this.isDemo || this.isSkillPreview || this.isHeadless
+        ? undefined
+        : this.comboRecorder.buildNearKoClip(this.globalTime, this.map.id) ?? undefined;
 
     if (!this.isHeadless) {
       this.emitHud();
@@ -11635,6 +12325,7 @@ export class GameEngine {
       p2Rounds: blueRounds,
       mode: this.config.mode,
       botDifficulty: this.config.botDifficulty as BotDifficulty,
+      totalRounds: this.config.totalRounds,
       durationSeconds: Math.round(this.matchElapsed),
       p1Stats: sumTeamStats(redTeam),
       p2Stats: sumTeamStats(blueTeam),
@@ -11655,6 +12346,7 @@ export class GameEngine {
       weather: this.weather,
       flawlessWin: winner === 'p1' && blueRounds === 0,
       highlights: highlights && highlights.length > 0 ? highlights : undefined,
+      koHighlight,
       matchToken: this.config.matchToken,
     });
   }
@@ -11933,6 +12625,10 @@ export class GameEngine {
       const bananaGreenLocked = f.def.id === 'banana_guy' && f.greenBananaTimer > 0;
       const bananaRageC1Locked = f.def.id === 'banana_guy' && f.isRageActive && f.bananaBunchActive;
       const bananaRageC2Locked = f.def.id === 'banana_guy' && f.isRageActive && f.bananaBunchDepleted;
+      const ryuLocks =
+        f.def.id === 'ryu'
+          ? getRyuSkillLocks(this.readRyuState(f))
+          : ([false, false, false] as [boolean, boolean, boolean]);
       return {
         id: f.def.id,
         name: f.def.name,
@@ -11956,9 +12652,9 @@ export class GameEngine {
         copyReadySkills: f.copyableSkills.map((s) => s.name),
         copyLockedThisRound: f.copyLockedThisRound,
         skillsLocked: [
-          gojoLocked || boLocked || bananaGreenLocked || bananaRageC1Locked,
-          gojoLocked || boLocked || bananaGreenLocked || bananaRageC2Locked || f.copyLockedThisRound,
-          gojoLocked || boLocked,
+          gojoLocked || boLocked || bananaGreenLocked || bananaRageC1Locked || ryuLocks[0],
+          gojoLocked || boLocked || bananaGreenLocked || bananaRageC2Locked || f.copyLockedThisRound || ryuLocks[1],
+          gojoLocked || boLocked || ryuLocks[2],
         ] as [boolean, boolean, boolean],
         adaptedSkillNames: Array.from(f.adaptedSkills).map(
           (id) => opp.def.skills.find((s) => s.id === id)?.name || id
@@ -11968,6 +12664,10 @@ export class GameEngine {
         binhAnalyzeHits: f.binhAnalyzeHits,
         binhAnalyzeReady: f.binhAnalyzeHits >= 36,
         binhReflectedSkillName: f.binhReflectedSkillName,
+        ryuHeat: Math.round(f.ryuHeat),
+        ryuOverheated: f.ryuOverheated,
+        ryuCombTimer: f.ryuCombTimer,
+        ryuNicePoseTimer: f.ryuNicePoseTimer,
         roundsWon: f.roundsWon,
         counterStatus: rel.relation,
         counterReason: rel.reason,
@@ -12113,6 +12813,7 @@ export class GameEngine {
 
     this.raidBossAdaptationCooldown = Math.max(0, this.raidBossAdaptationCooldown - dt);
     this.raidBossShadowCooldown = Math.max(0, this.raidBossShadowCooldown - dt);
+    this.raidBossSkillBusyTimer = Math.max(0, this.raidBossSkillBusyTimer - dt);
     for (const skId of Object.keys(this.raidBossSkillCooldowns)) {
       if (this.raidBossSkillCooldowns[skId] > 0) {
         this.raidBossSkillCooldowns[skId] = Math.max(0, this.raidBossSkillCooldowns[skId] - dt);
@@ -12229,7 +12930,8 @@ export class GameEngine {
         slowDuration: 2.8,
         bossWeakenDuration: 4.8,
       });
-      this.raidBossAiTimer = Math.min(this.raidBossAiTimer, 0.55);
+      this.raidBossSkillBusyTimer = Math.max(this.raidBossSkillBusyTimer, RAID_TELEGRAPH_SEC + 0.55);
+      this.raidBossAiTimer = Math.max(this.raidBossAiTimer, 0.55);
       const nextPhaseSkills = RAID_BOSS_PHASE_SKILLS[nextPhase] || RAID_BOSS_PHASE_SKILLS[1];
       for (let sIdx = 0; sIdx < 3; sIdx++) {
         const ps = nextPhaseSkills[sIdx];
@@ -12377,11 +13079,22 @@ export class GameEngine {
       }
     }
 
+    const hasActiveSkillTelegraph = this.raidTelegraphs.some((t) => t.kind !== 'pillars');
+    const isBossSkillAnimBusy =
+      hasActiveSkillTelegraph ||
+      this.raidBossSkillBusyTimer > 0 ||
+      boss.animState === 'skill';
+    if (!isBossSkillAnimBusy) {
+      this.raidCurrentCastSkillName = null;
+    }
+
     if (boss.stunTimer <= 0 && boss.freezeTimer <= 0 && boss.timeStopTimer <= 0) {
       const primaryTarget = this.getRaidAggroTarget(boss);
 
-      this.raidBossAiTimer -= dt;
-      if (this.raidBossAiTimer <= 0) {
+      if (!isBossSkillAnimBusy) {
+        this.raidBossAiTimer -= dt;
+      }
+      if (!isBossSkillAnimBusy && this.raidBossAiTimer <= 0) {
         const skills = activePhaseSkills;
         const target = primaryTarget;
         const dist = Math.abs(target.x - boss.x);
@@ -12424,7 +13137,7 @@ export class GameEngine {
         const baseScale =
           (boss.baseDamage / 96) * (this.raidBossEnraged ? RAID_BALANCE.ENRAGE.DAMAGE_MULT : 1);
         const dmg = chosen.damage * baseScale;
-        // Cảnh báo né luôn đếm ngược đúng RAID_TELEGRAPH_SEC (2.5s), kể cả khi Boss Cuồng Nộ.
+        // Cảnh báo né luôn đếm ngược đúng RAID_TELEGRAPH_SEC (1.0s), kể cả khi Boss Cuồng Nộ.
         const telDur = RAID_TELEGRAPH_SEC;
         const leadX = Math.max(
           95,
@@ -12796,23 +13509,45 @@ export class GameEngine {
           });
         }
 
-        // CD theo độ khó Solo Boss (Easy chậm → Expert dồn dập), cấu hình trong RAID_BALANCE
+        let maxCastTelDur = telDur;
+        if (chosen.pattern === 'cone') {
+          maxCastTelDur = telDur + (boss.bossPhase >= 2 ? 0.62 : 0.32);
+        } else if (chosen.pattern === 'ring') {
+          maxCastTelDur = telDur + (boss.bossPhase >= 2 ? 0.62 : 0.42);
+        } else if (chosen.pattern === 'line') {
+          const colCount = boss.bossPhase >= 3 ? 3 : 2;
+          maxCastTelDur = telDur + 0.36 + (colCount - 1) * 0.12;
+        } else if (chosen.pattern === 'meteor') {
+          maxCastTelDur = telDur + 4 * 0.14;
+        }
+        this.raidBossSkillBusyTimer = Math.max(this.raidBossSkillBusyTimer, maxCastTelDur + 0.55);
+        boss.animState = 'skill';
+        boss.actionLockTimer = Math.max(boss.actionLockTimer, 0.38);
+
+        // CD theo độ khó Solo Boss (Easy chậm → Expert dồn dập +25%), cấu hình trong RAID_BALANCE
+        const isExpertBossCd = !this.isRaidCoop && this.config.botDifficulty === 'expert';
         const soloDiffCdMult = this.isRaidCoop
           ? 1
           : RAID_BALANCE.OFFLINE_CD_BY_DIFFICULTY[this.config.botDifficulty] ?? 1;
+        const minCd =
+          RAID_BALANCE.OFFLINE_CD_MIN_SEC * (isExpertBossCd ? RAID_BALANCE.EXPERT_BOSS_CD_MULT : 1);
+        const maxCd =
+          RAID_BALANCE.OFFLINE_CD_MAX_SEC * (isExpertBossCd ? RAID_BALANCE.EXPERT_BOSS_CD_MULT : 1);
         const skillCd = Math.max(
-          RAID_BALANCE.OFFLINE_CD_MIN_SEC,
+          minCd,
           Math.min(
-            RAID_BALANCE.OFFLINE_CD_MAX_SEC,
+            maxCd,
             chosen.cooldown * (this.raidBossEnraged ? 0.85 : 1) * soloDiffCdMult
           )
         );
         this.raidBossSkillCooldowns[chosen.id] = skillCd;
         boss.skillMaxCooldowns[chosen.slotInPhase] = skillCd;
         boss.skillCooldowns[chosen.slotInPhase] = skillCd;
-        const damageBasedGap = 2.4 + Math.max(0, chosen.damage - 95) * 0.04;
+        const damageBasedGap = 1.2 + Math.max(0, chosen.damage - 95) * 0.03;
         this.raidBossAiTimer =
-          Math.max(telDur + 0.75, damageBasedGap) * (this.raidBossEnraged ? 0.82 : 1) * soloDiffCdMult;
+          Math.max(0.75 * (isExpertBossCd ? RAID_BALANCE.EXPERT_BOSS_CD_MULT : 1), damageBasedGap) *
+          (this.raidBossEnraged ? 0.82 : 1) *
+          soloDiffCdMult;
       }
     }
   }
@@ -13125,7 +13860,8 @@ export class GameEngine {
       this.rageCutin,
       this.raidTelegraphs,
       this.raidPillars,
-      this.raidMarkedTargetIndex
+      this.raidMarkedTargetIndex,
+      this.finisherFx
     );
   }
 }

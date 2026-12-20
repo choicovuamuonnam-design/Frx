@@ -27,7 +27,7 @@ import {
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS } from '../game/maps';
 import { RAID_BALANCE, RAID_BOSS_DEF } from '../game/raidBoss';
-import { ACCESSORIES } from '../game/shopData';
+import { ACCESSORIES, DEFAULT_ACCESSORY_SLOTS, sanitizeAccessorySlots } from '../game/shopData';
 import { formatSkinBuffSummary, getSkinById } from '../game/skins';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -55,6 +55,7 @@ interface OnlineLobbyProps {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1: string[];
   equippedSkins: Record<string, string>;
   settings: GameSettings;
@@ -87,6 +88,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   characterLevels,
   unlockedAccessories,
   accessoryLevels,
+  accessorySlots: accessorySlotsProp = DEFAULT_ACCESSORY_SLOTS,
   equippedP1,
   equippedSkins,
   settings,
@@ -140,8 +142,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         : existing.room.members.find((m) => m.id === existing.memberId) ||
           (existing.role === 'host' ? existing.room.host : existing.room.guest)
       : null;
-    return meExisting ? meExisting.accessories : equippedP1;
+    return (meExisting ? meExisting.accessories : equippedP1).slice(0, sanitizeAccessorySlots(accessorySlotsProp));
   });
+  const maxAccSlots = sanitizeAccessorySlots(accessorySlotsProp);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'warn'; text: string } | null>(null);
@@ -322,8 +325,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     soundEngine.playSfx('click');
     const next = selectedAccessories.includes(accId)
       ? selectedAccessories.filter((id) => id !== accId)
-      : selectedAccessories.length >= 2
-        ? [selectedAccessories[1], accId]
+      : selectedAccessories.length >= maxAccSlots
+        ? [...selectedAccessories.slice(selectedAccessories.length - maxAccSlots + 1), accId]
         : [...selectedAccessories, accId];
     setSelectedAccessories(next);
     onlineClient.updateSelection({ accessories: next, accessoryLevels });
@@ -1810,7 +1813,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           {unlockedAccessories.length > 0 && (
             <div className="space-y-2 pt-2 border-t border-slate-800">
               <div className="text-xs font-semibold text-slate-400">
-                Trang bị phụ kiện (Tối đa 2)
+                Trang bị phụ kiện ({selectedAccessories.length}/{maxAccSlots} slot)
               </div>
               <div className="flex flex-wrap gap-2">
                 {ACCESSORIES.filter((a) => unlockedAccessories.includes(a.id)).map((acc) => {

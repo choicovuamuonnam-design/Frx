@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Award, Clock, Crown, Flame, RefreshCw, ShieldCheck, Swords, Trophy } from 'lucide-react';
 import { getCharacterById } from '../game/characters';
+import { getCosmeticById } from '../game/cosmetics';
 import { getRankByPoints, getTitleById } from '../game/ranks';
 import { socialClient } from '../game/socialClient';
 import { LeaderboardCategory, LeaderboardEntry, LeaderboardPeriod } from '../game/types';
+import { NameplateArt } from './NameplateCard';
 import { RankBadgeCanvas } from './RankBadgeCanvas';
 
 interface LeaderboardScreenProps {
@@ -152,6 +154,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                 const tier = getRankByPoints(row.rankPoints);
                 const title = getTitleById(row.equippedTitle);
                 const fav = row.favoriteCharId ? getCharacterById(row.favoriteCharId) : null;
+                const nameplate = getCosmeticById(row.equippedNameplate);
                 const topColor =
                   row.rank === 1
                     ? 'bg-amber-500/10 border-l-4 border-l-amber-400'
@@ -165,9 +168,12 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   <button
                     key={row.userId}
                     onClick={() => onOpenProfile({ userId: row.userId, username: row.username })}
-                    className={`w-full text-left px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 transition active:scale-[0.995] ${topColor}`}
+                    className={`relative overflow-hidden w-full text-left px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 transition active:scale-[0.995] ${topColor}`}
                   >
-                    <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                    {nameplate?.nameplateStyle && (
+                      <NameplateArt style={nameplate.nameplateStyle} className="opacity-85" />
+                    )}
+                    <div className="relative z-[1] flex items-center gap-3 sm:gap-4 min-w-0">
                       <div
                         className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono text-sm font-extrabold shrink-0 ${
                           row.rank === 1
@@ -214,11 +220,11 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
+                    <div className="relative z-[1] text-right shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
                       <div className="font-mono text-sm sm:text-base font-extrabold text-amber-300">
                         {row.scoreLabel}
                       </div>
-                      <div className="text-[10px] text-slate-500">Nhấn để xem hồ sơ</div>
+                      <div className="text-[10px] text-slate-300">Nhấn để xem hồ sơ</div>
                     </div>
                   </button>
                 );

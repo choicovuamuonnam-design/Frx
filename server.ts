@@ -26,6 +26,7 @@ import { SKIN_BY_ID } from './src/game/skins';
 import { createDefaultSaveWithSettings, DEFAULT_SETTINGS } from './src/game/storage';
 import { computeRaidRewardShares, RAID_BALANCE, RAID_BOSS_ID } from './src/game/raidBoss';
 import { RANK_BALANCE } from './src/game/ranks';
+import { MAX_ACCESSORY_SLOTS } from './src/game/shopData';
 import type { MatchConfig, MatchResult, NetBattleSnapshot, TeamFighterConfig } from './src/game/types';
 
 type WeatherType =
@@ -127,7 +128,7 @@ interface RoomInternal {
 const isDevRuntime = process.argv.includes('--dev');
 const PORT = isDevRuntime
   ? Number(process.env.PORT || 3000) || 3000
-  : Number(process.env.PORT || process.env.SERVER_PORT || 3000) || 3000;
+  : Number(process.env.PORT || process.env.SERVER_PORT || 25571) || 25571;
 const ROOM_IDLE_TTL_MS = 15 * 60 * 1000;
 const RECONNECT_GRACE_MS = 20 * 1000;
 
@@ -156,6 +157,7 @@ const ALLOWED_CHARS = new Set([
   'binh_tubi',
   'chou',
   'goku',
+  'ryu',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -325,7 +327,7 @@ function sanitizeAccessories(raw: unknown): string[] {
   for (const item of raw) {
     if (typeof item === 'string' && ALLOWED_ACCESSORIES.has(item) && !out.includes(item)) {
       out.push(item);
-      if (out.length >= 2) break;
+      if (out.length >= MAX_ACCESSORY_SLOTS) break;
     }
   }
   return out;
@@ -1020,6 +1022,32 @@ async function startServer() {
         memberCount: 1 + room.members.length,
         maxPlayers: room.maxPlayers,
       };
+    },
+    getAllRooms: () => {
+      return Array.from(rooms.values()).map((room) => ({
+        code: room.code,
+        roomName: room.roomName,
+        hostName: room.host.name,
+        variant: room.rules.variant,
+        mapId: room.rules.mapId,
+        visibility: room.visibility,
+        status: room.status,
+        memberCount: 1 + room.members.length,
+        maxPlayers: room.maxPlayers,
+        createdAt: room.expiresAt - ROOM_IDLE_TTL_MS,
+      }));
+    },
+    closeRoom: (code, reason) => {
+      const normalized = code.trim().toUpperCase();
+      const room = rooms.get(normalized);
+      if (!room) return false;
+      destroyRoom(
+        io,
+        room,
+        'admin_closed',
+        reason || 'Phòng đã được Quản trị viên đóng.'
+      );
+      return true;
     },
   });
 

@@ -3,7 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { getCachedSkinPortrait } from '../game/preloader';
 import { CHARACTER_SKINS, SKIN_BALANCE } from '../game/skins';
-import { CharacterSkinDef, SkinRarity } from '../game/types';
+import { CharacterSkinDef } from '../game/types';
 
 export interface GachaSpinResultItem {
   skin: CharacterSkinDef;
@@ -45,16 +45,8 @@ interface SparkParticle {
   size: number;
 }
 
-const RARITY_RANK: Record<SkinRarity, number> = {
-  common: 0,
-  rare: 1,
-  epic: 2,
-  legendary: 3,
-  mythical: 4,
-};
-
-const REEL_TOTAL_CARDS = 54;
-const REEL_TARGET_IDX = 44;
+const REEL_TOTAL_CARDS = 148;
+const REEL_TARGET_IDX = 132;
 
 function buildStripForWinner(winner: GachaSpinResultItem): CharacterSkinDef[] {
   const legendPool = CHARACTER_SKINS.filter((s) => s.rarity === 'legendary');
@@ -90,7 +82,7 @@ function buildStripForWinner(winner: GachaSpinResultItem): CharacterSkinDef[] {
     }
 
     // Sprinkle a few exciting gold/purple glimpses mid-roll
-    if (idx > 10 && idx < REEL_TARGET_IDX - 4 && idx % 11 === 0) {
+    if (idx > 14 && idx < REEL_TARGET_IDX - 5 && idx % 13 === 0) {
       return pickFrom(Math.random() < 0.4 ? legendPool : epicPool);
     }
 
@@ -109,15 +101,18 @@ function evalNormalRowPos(
   if (t >= 1) return targetIdx + finalOffset;
 
   let progress = 0;
-  if (t < 0.12) {
-    const u = t / 0.12;
-    progress = 0.06 * u * u;
-  } else if (t < 0.54) {
-    const u = (t - 0.12) / 0.42;
-    progress = 0.06 + 0.74 * (u * (1.3 - 0.3 * u));
+  if (t < 0.08) {
+    // Explosive launch
+    const u = t / 0.08;
+    progress = 0.05 * u * u;
+  } else if (t < 0.42) {
+    // Blazing 3x high-speed rush
+    const u = (t - 0.08) / 0.34;
+    progress = 0.05 + 0.72 * (u * (1.28 - 0.28 * u));
   } else {
-    const u = (t - 0.54) / 0.46;
-    progress = 0.80 + 0.20 * (1 - Math.pow(1 - u, 3.6));
+    // Long, smooth gradual deceleration
+    const u = (t - 0.42) / 0.58;
+    progress = 0.77 + 0.23 * (1 - Math.pow(1 - u, 4.2));
   }
   return startIdx + totalDist * progress;
 }
@@ -132,9 +127,9 @@ function evalLegendaryRowPos(
   if (t <= 0) return { pos: startIdx, inEdgeHold: false, snappingBack: false, didJustSnap: false };
   if (t >= 1) return { pos: targetIdx, inEdgeHold: false, snappingBack: false, didJustSnap: true };
 
-  if (t < 0.14) {
-    const u = t / 0.14;
-    const progress = 0.08 * u * u;
+  if (t < 0.08) {
+    const u = t / 0.08;
+    const progress = 0.05 * u * u;
     return {
       pos: startIdx + distToTarget * progress,
       inEdgeHold: false,
@@ -142,9 +137,9 @@ function evalLegendaryRowPos(
       didJustSnap: false,
     };
   }
-  if (t < 0.54) {
-    const u = (t - 0.14) / 0.40;
-    const progress = 0.08 + 0.72 * (u * (1.35 - 0.35 * u));
+  if (t < 0.42) {
+    const u = (t - 0.08) / 0.34;
+    const progress = 0.05 + 0.72 * (u * (1.28 - 0.28 * u));
     return {
       pos: startIdx + distToTarget * progress,
       inEdgeHold: false,
@@ -153,10 +148,10 @@ function evalLegendaryRowPos(
     };
   }
   if (t < 0.81) {
-    // Slow crawl across Legendary and right up to the danger edge (+0.63)
-    const u = (t - 0.54) / 0.27;
-    const eased = 1 - Math.pow(1 - u, 3);
-    const pos = startIdx + 0.80 * distToTarget + (0.20 * distToTarget + overshoot) * eased;
+    // Long gradual deceleration across Legendary and right up to the danger edge (+0.63)
+    const u = (t - 0.42) / 0.39;
+    const eased = 1 - Math.pow(1 - u, 4.2);
+    const pos = startIdx + 0.77 * distToTarget + (0.23 * distToTarget + overshoot) * eased;
     return {
       pos,
       inEdgeHold: pos > targetIdx + 0.22,
@@ -234,7 +229,6 @@ export const GachaSpinModal: React.FC<GachaSpinModalProps> = ({
   const [wavePhaseLabel, setWavePhaseLabel] = useState(
     'Khởi động vòng quay định mệnh...'
   );
-  const [waveBannerRarity, setWaveBannerRarity] = useState<SkinRarity>('common');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const completedRef = useRef(false);
@@ -273,13 +267,13 @@ export const GachaSpinModal: React.FC<GachaSpinModalProps> = ({
       const isLeg = item.skin.rarity === 'legendary' || item.skin.rarity === 'mythical';
       let durationMs: number;
       if (rowCount === 1) {
-        durationMs = isLeg ? 9800 : 9100;
+        durationMs = 10000;
       } else if (isTwoWaves) {
-        // 10-spin: 5 rows per wave (~4.9s wave 1 + 0.55s pause + ~4.9s wave 2 ≈ 10.3s total)
-        durationMs = isLeg ? 5350 : 3550 + rIdx * 340;
+        // 10-spin: 2 waves (~4.7s wave 1 + 0.65s pause + ~4.7s wave 2 ≈ 10.05s total)
+        durationMs = isLeg ? 4700 : 3500 + rIdx * 300;
       } else {
-        // 5-spin: 5 simultaneous rows (~9.8s total)
-        durationMs = isLeg ? 9850 : 6950 + rIdx * 620;
+        // 5-spin: 5 simultaneous rows finishing at 10s
+        durationMs = isLeg ? 10000 : 7200 + rIdx * 700;
       }
 
       return {
@@ -300,10 +294,6 @@ export const GachaSpinModal: React.FC<GachaSpinModalProps> = ({
       };
     });
 
-    const highestInWave = [...currentWave].sort(
-      (a, b) => RARITY_RANK[b.skin.rarity] - RARITY_RANK[a.skin.rarity]
-    )[0]?.skin.rarity || 'common';
-    setWaveBannerRarity(highestInWave);
     setWavePhaseLabel(
       isTwoWaves
         ? `Đợt ${waveIdx + 1}/${waves.length} · 5 hàng quay đồng loạt — hồi hộp chờ kết quả!`
@@ -762,17 +752,7 @@ export const GachaSpinModal: React.FC<GachaSpinModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-lg flex items-center justify-center p-2.5 sm:p-5">
-      <div
-        className={`relative w-full max-w-4xl rounded-2xl border bg-[#0E121D]/95 p-3.5 sm:p-5 space-y-3 shadow-2xl overflow-hidden transition-colors duration-300 ${
-          waveBannerRarity === 'mythical'
-            ? 'border-rose-400/90 shadow-rose-500/35'
-            : waveBannerRarity === 'legendary'
-              ? 'border-amber-400/80 shadow-amber-500/25'
-              : waveBannerRarity === 'epic'
-                ? 'border-purple-400/75 shadow-purple-500/20'
-                : 'border-amber-400/45 shadow-black/80'
-        }`}
-      >
+      <div className="relative w-full max-w-4xl rounded-2xl border border-slate-700/90 bg-[#0E121D]/95 p-3.5 sm:p-5 space-y-3 shadow-2xl shadow-black/80 overflow-hidden">
         {/* Header */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
           <div className="space-y-0.5 min-w-0">

@@ -91,6 +91,29 @@ export interface AdminUserEntry {
   characterLevels: Record<string, number>;
   unlockedAccessoriesCount: number;
   ownedSkinsCount: number;
+  ownedCosmeticsCount?: number;
+  unlockedTitlesCount?: number;
+}
+
+export interface AdminRoomEntry {
+  code: string;
+  roomName: string;
+  hostName: string;
+  variant: string;
+  mapId: string;
+  visibility: string;
+  status: 'waiting' | 'countdown' | 'playing' | 'ended';
+  memberCount: number;
+  maxPlayers: number;
+  createdAt: number;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  ts: number;
+  action: string;
+  target: string;
+  detail: string;
 }
 
 export interface DbStorageInfo {
@@ -113,6 +136,8 @@ export interface AdminSnapshot {
   adminWhatsNewDraft?: WhatsNewPayload;
   customWhatsNewEnabled?: boolean;
   storageInfo?: DbStorageInfo;
+  rooms?: AdminRoomEntry[];
+  auditLogs?: AdminAuditEntry[];
 }
 
 export interface DirectMessage {
@@ -151,8 +176,14 @@ export interface CloudProfileSyncData {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
+  ownedCosmetics?: string[];
+  equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
+  equippedVictoryEffect?: string | null;
+  equippedModelSwap?: string | null;
   favoriteCharacters?: string[];
   showcaseSkins?: string[];
   stats: PlayerStats;
@@ -449,6 +480,8 @@ class SocialClientService {
         whatsNew: payload.whatsNew || this.state.whatsNew || undefined,
         adminWhatsNewDraft: payload.adminWhatsNewDraft || this.adminState?.adminWhatsNewDraft,
         storageInfo: payload.storageInfo || this.adminState?.storageInfo,
+        rooms: Array.isArray(payload.rooms) ? payload.rooms : (this.adminState?.rooms ?? []),
+        auditLogs: Array.isArray(payload.auditLogs) ? payload.auditLogs : (this.adminState?.auditLogs ?? []),
       };
       if (payload.events) {
         this.state.events = {
@@ -574,7 +607,7 @@ class SocialClientService {
         soundEngine.playSfx('notify');
         this.pushNotice(
           'info',
-          `💬 ${senderName}: ${msg.text.slice(0, 65)}${msg.text.length > 65 ? '…' : ''}`
+          `${senderName}: ${msg.text.slice(0, 65)}${msg.text.length > 65 ? '…' : ''}`
         );
       }
       this.emit();
@@ -720,8 +753,14 @@ class SocialClientService {
     characterLevels?: Record<string, number>;
     unlockedAccessories?: string[];
     accessoryLevels?: Record<string, number>;
+    accessorySlots?: number;
     equippedP1Accessories?: string[];
     equippedP2Accessories?: string[];
+    ownedCosmetics?: string[];
+    equippedProfileFrame?: string | null;
+    equippedNameplate?: string | null;
+    equippedVictoryEffect?: string | null;
+    equippedModelSwap?: string | null;
     favoriteCharacters?: string[];
     showcaseSkins?: string[];
     unlockedAchievements?: string[];
@@ -799,6 +838,7 @@ class SocialClientService {
     matchToken: string;
     mode: string;
     botDifficulty?: string;
+    totalRounds?: number;
     p1CharId: string;
     p2CharId: string;
     won: boolean;
@@ -944,6 +984,8 @@ class SocialClientService {
         whatsNew: res.whatsNew,
         adminWhatsNewDraft: res.adminWhatsNewDraft,
         storageInfo: res.storageInfo,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
       };
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
@@ -963,6 +1005,8 @@ class SocialClientService {
         whatsNew: res.whatsNew,
         adminWhatsNewDraft: res.adminWhatsNewDraft,
         storageInfo: res.storageInfo,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
       };
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
@@ -1095,10 +1139,100 @@ class SocialClientService {
         whatsNew: res.whatsNew,
         adminWhatsNewDraft: res.adminWhatsNewDraft,
         storageInfo: res.storageInfo,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
       };
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
       this.emit();
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async closeAdminRoom(
+    code: string,
+    reason?: string
+  ): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>('admin:close_room', {
+      code,
+      reason,
+    });
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        whatsNew: res.whatsNew,
+        adminWhatsNewDraft: res.adminWhatsNewDraft,
+        storageInfo: res.storageInfo,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
+      };
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async updateAdminUser(input: {
+    userId: string;
+    action:
+      | 'add_coins'
+      | 'set_coins'
+      | 'add_tickets'
+      | 'set_tickets'
+      | 'add_rp'
+      | 'set_rp'
+      | 'unlock_all_chars'
+      | 'unlock_all_accessories'
+      | 'unlock_all_skins'
+      | 'unlock_all_cosmetics'
+      | 'unlock_all_titles'
+      | 'reset_boss_daily'
+      | 'reset_stats';
+    amount?: number;
+  }): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
+      'admin:update_user',
+      input
+    );
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        whatsNew: res.whatsNew,
+        adminWhatsNewDraft: res.adminWhatsNewDraft,
+        storageInfo: res.storageInfo,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
+      };
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async sendAdminMassReward(input: {
+    scope: 'online' | 'all';
+    coins: number;
+    skinTickets: number;
+    note?: string;
+  }): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
+      'admin:mass_reward',
+      input
+    );
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        whatsNew: res.whatsNew,
+        adminWhatsNewDraft: res.adminWhatsNewDraft,
+        storageInfo: res.storageInfo,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
+      };
       this.emitAdmin();
     }
     return res;
