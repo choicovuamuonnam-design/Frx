@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket, Play, ShieldCheck } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
@@ -35,10 +35,13 @@ interface MainMenuProps {
   showcasePaused?: boolean;
   soundEnabled: boolean;
   latestHighlightsCount?: number;
+  savedTowerFloor?: number | null;
+  onResumeTower?: () => void;
   onOpenHighlights?: () => void;
   onOpenWhatsNew?: () => void;
   onOpenDailyWheel?: () => void;
   onOpenOwnProfile?: () => void;
+  onOpenAdminShortcut?: () => void;
   onToggleSound: () => void;
   onNavigate: (screen: ScreenName) => void;
 }
@@ -56,10 +59,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   showcasePaused = false,
   soundEnabled,
   latestHighlightsCount = 0,
+  savedTowerFloor = null,
+  onResumeTower,
   onOpenHighlights,
   onOpenWhatsNew,
   onOpenDailyWheel,
   onOpenOwnProfile,
+  onOpenAdminShortcut,
   onToggleSound,
   onNavigate,
 }) => {
@@ -157,6 +163,22 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             );
           })()}
 
+          {social.user?.isSoleAdmin && onOpenAdminShortcut && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenAdminShortcut();
+              }}
+              className="flex items-center gap-1.5 px-3 min-h-[44px] bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 rounded-lg text-amber-200 text-xs sm:text-sm font-bold transition-all active:scale-95"
+              title="Mở nhanh Menu Quản Trị Admin"
+            >
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Admin</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -195,9 +217,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             >
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Có gì mới?</span>
-              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-num text-[10px] font-extrabold">
-                U9
-              </span>
             </button>
           )}
           <div className="flex items-center gap-1.5 px-3 min-h-[44px] bg-fuchsia-950/60 border border-fuchsia-500/40 rounded-lg">
@@ -281,6 +300,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               >
                 <Film className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
                 Best Combo ({latestHighlightsCount})
+              </button>
+            )}
+            {savedTowerFloor && onResumeTower && (
+              <button
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playSfx('click');
+                  onResumeTower();
+                }}
+                className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-4 sm:px-6 py-3.5 sm:py-4 min-h-[48px] bg-emerald-600/25 hover:bg-emerald-500/35 border border-emerald-400/70 text-emerald-100 text-sm sm:text-base font-bold rounded-lg transition-colors whitespace-nowrap shadow-lg shadow-emerald-950/40"
+              >
+                <Play className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-300 fill-emerald-300 shrink-0" />
+                Chơi tiếp Tháp T{savedTowerFloor}
               </button>
             )}
           </div>

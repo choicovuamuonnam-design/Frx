@@ -26,16 +26,23 @@ import {
   UserCheck,
   Activity,
   History,
+  Lock,
   LockOpen,
   RotateCcw,
   Send,
   Swords,
+  Trophy,
 } from 'lucide-react';
-import type { WhatsNewGiftCodeEntry, WhatsNewSectionPayload } from '../game/types';
+import type { SeasonRewardTier, WhatsNewGiftCodeEntry, WhatsNewSectionPayload } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { copyTextToClipboard } from '../game/clipboard';
 import { CHARACTERS } from '../game/characters';
 import { ACCESSORIES } from '../game/shopData';
+import {
+  DEFAULT_RANK_THRESHOLDS,
+  RANK_TIERS,
+  RankThresholdsConfig,
+} from '../game/ranks';
 import {
   AdminSnapshot,
   FriendPresenceStatus,
@@ -48,7 +55,7 @@ interface AdminModalProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'overview' | 'codes' | 'users' | 'broadcast' | 'backup';
+type AdminTab = 'overview' | 'codes' | 'users' | 'broadcast' | 'season' | 'backup';
 type UnlockMode = 'none' | 'all' | 'select';
 
 const STATUS_BADGE: Record<FriendPresenceStatus, { label: string; cls: string; dot: string }> = {
@@ -83,6 +90,100 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
   const [busyToggle, setBusyToggle] = useState(false);
   const [busyCreate, setBusyCreate] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Season config editor state
+  const [adminUserIdInput, setAdminUserIdInput] = useState('');
+  const [busyAdminAssign, setBusyAdminAssign] = useState(false);
+  const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
+  const [banReasonByUser, setBanReasonByUser] = useState<Record<string, string>>({});
+  const [rankThresholdsDraft, setRankThresholdsDraft] = useState<RankThresholdsConfig>(() => ({
+    ...(socialClient.getState().rankThresholds || DEFAULT_RANK_THRESHOLDS),
+  }));
+  const [busyThresholds, setBusyThresholds] = useState(false);
+  const isAdminLocked = Boolean(admin?.adminUserId);
+
+  useEffect(() => {
+    setAdminUserIdInput(admin?.adminUserId ?? '');
+  }, [admin?.adminUserId]);
+
+  useEffect(() => {
+    if (admin?.rankThresholds) {
+      setRankThresholdsDraft({ ...admin.rankThresholds });
+    }
+  }, [admin?.rankThresholds]);
+
+  const handleAssignAdminUserId = async (targetId: string | null) => {
+    if (isAdminLocked || !targetId || !targetId.trim()) return;
+    setBusyAdminAssign(true);
+    setFeedback(null);
+    const res = await socialClient.setAdminUserId(targetId.trim());
+    setBusyAdminAssign(false);
+    setFeedback({
+      ok: Boolean(res.ok),
+      text: res.ok
+        ? res.message || 'Đã khóa vĩnh viễn quyền Admin duy nhất!'
+        : res.error || 'Không thể cập nhật quyền Admin.',
+    });
+  };
+
+  const [seasonEnabled, setSeasonEnabled] = useState(true);
+  const [seasonName, setSeasonName] = useState('Mùa 1');
+  const [seasonDurationDays, setSeasonDurationDays] = useState(30);
+  const [seasonAutoReset, setSeasonAutoReset] = useState(true);
+  const [seasonSoftRatio, setSeasonSoftRatio] = useState(50);
+  const [seasonBasePoints, setSeasonBasePoints] = useState(100);
+  const [seasonRewards, setSeasonRewards] = useState<SeasonRewardTier[]>([]);
+  const [seasonBusy, setSeasonBusy] = useState(false);
+  const [confirmSeasonReset, setConfirmSeasonReset] = useState(false);
+
+  useEffect(() => {
+    const s = admin?.season;
+    if (!s) return;
+    setSeasonEnabled(s.enabled);
+    setSeasonName(s.name);
+    setSeasonDurationDays(s.durationDays);
+    setSeasonAutoReset(s.autoReset);
+    setSeasonSoftRatio(Math.round(s.softResetRatio * 100));
+    setSeasonBasePoints(s.baseResetPoints);
+    setSeasonRewards(s.rewards.map((r) => ({ ...r })));
+  }, [admin?.season?.seasonNumber, admin?.season?.startedAt, admin?.season?.name]);
+
+  const handleSaveSeason = async () => {
+    setSeasonBusy(true);
+    setFeedback(null);
+    const res = await socialClient.updateAdminSeason({
+      enabled: seasonEnabled,
+      name: seasonName.trim() || `Mùa ${admin?.season?.seasonNumber ?? 1}`,
+      durationDays: Math.max(1, Math.min(365, Number(seasonDurationDays) || 30)),
+      autoReset: seasonAutoReset,
+      softResetRatio: Math.max(0, Math.min(1, (Number(seasonSoftRatio) || 0) / 100)),
+      baseResetPoints: Math.max(0, Number(seasonBasePoints) || 0),
+      rewards: seasonRewards.map((r) => ({
+        ...r,
+        minPoints:
+          RANK_TIERS.find((t) => t.id === r.rankId)?.minPoints ?? r.minPoints,
+      })),
+    });
+    setSeasonBusy(false);
+    setFeedback({
+      ok: Boolean(res.ok),
+      text: res.ok ? 'Đã lưu cấu hình mùa giải!' : res.error || 'Không thể lưu mùa giải.',
+    });
+  };
+
+  const handleManualResetSeason = async () => {
+    setSeasonBusy(true);
+    setConfirmSeasonReset(false);
+    setFeedback(null);
+    const res = await socialClient.resetAdminSeason();
+    setSeasonBusy(false);
+    setFeedback({
+      ok: Boolean(res.ok),
+      text: res.ok
+        ? 'Đã kết thúc mùa cũ, trao thưởng và reset rank cho người chơi!'
+        : res.error || 'Không thể reset mùa giải.',
+    });
+  };
 
   // Create gift code state
   const [codeInput, setCodeInput] = useState('');
@@ -571,22 +672,60 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
     }
   };
 
+  const [busyQuickTool, setBusyQuickTool] = useState<string | null>(null);
+  const handleAdminQuickTool = async (kind: 'restock_shop' | 'reset_boss_all' | 'close_all_rooms') => {
+    if (busyQuickTool) return;
+    soundEngine.playSfx('click');
+    setBusyQuickTool(kind);
+    const res =
+      kind === 'restock_shop'
+        ? await socialClient.restockAdminDailyShop()
+        : kind === 'reset_boss_all'
+          ? await socialClient.resetAllBossDaily()
+          : await socialClient.closeAllAdminRooms();
+    setBusyQuickTool(null);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: res.message || 'Thao tác thành công!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể thực hiện thao tác.' });
+    }
+  };
+
   const handleUserAction = async (
     userId: string,
     action: Parameters<typeof socialClient.updateAdminUser>[0]['action'],
-    amount?: number
+    amount?: number,
+    reason?: string
   ) => {
     const busyKey = `${userId}:${action}`;
     if (userActionBusy) return;
     soundEngine.playSfx('click');
     setUserActionBusy(busyKey);
-    const res = await socialClient.updateAdminUser({ userId, action, amount });
+    const res = await socialClient.updateAdminUser({ userId, action, amount, reason });
     setUserActionBusy(null);
     if (res.ok) {
       soundEngine.playSfx('buy');
       setFeedback({ ok: true, text: res.message || 'Đã cập nhật người chơi!' });
     } else {
       setFeedback({ ok: false, text: res.error || 'Không thể cập nhật người chơi.' });
+    }
+  };
+
+  const handleSaveRankThresholds = async () => {
+    if (busyThresholds) return;
+    soundEngine.playSfx('click');
+    setBusyThresholds(true);
+    const res = await socialClient.updateRankThresholds(rankThresholdsDraft);
+    setBusyThresholds(false);
+    if (res.ok) {
+      if (res.rankThresholds) {
+        setRankThresholdsDraft({ ...res.rankThresholds });
+      }
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: res.message || 'Đã lưu và đồng bộ mốc RP Rank toàn máy chủ!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể lưu mốc RP Rank.' });
     }
   };
 
@@ -860,6 +999,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                 type="button"
                 onClick={() => {
                   soundEngine.playSfx('click');
+                  setTab('season');
+                }}
+                className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  tab === 'season'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Trophy className="w-4 h-4 shrink-0" />
+                <span className="truncate">Mùa giải</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
                   setTab('backup');
                 }}
                 className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
@@ -1001,6 +1155,43 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                   {busyMassReward ? 'Đang phát quà...' : 'Phát Quà & Thông Báo Ngay'}
                 </button>
               </form>
+
+              {/* Server Quick Tools */}
+              <div className="rounded-xl border border-amber-500/30 bg-[#141824] p-4 space-y-3">
+                <h3 className="font-display text-lg font-bold uppercase text-amber-300 flex items-center gap-2">
+                  <Zap className="w-4 h-4" />
+                  Công Cụ Điều Hành Nhanh
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(busyQuickTool)}
+                    onClick={() => void handleAdminQuickTool('restock_shop')}
+                    className="px-3.5 min-h-[38px] rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    {busyQuickTool === 'restock_shop' ? 'Đang restock...' : 'Restock Shop Ngày (5–10)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyQuickTool)}
+                    onClick={() => void handleAdminQuickTool('reset_boss_all')}
+                    className="px-3.5 min-h-[38px] rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/40 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    {busyQuickTool === 'reset_boss_all' ? 'Đang reset...' : 'Reset Lượt Boss Toàn Server'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyQuickTool) || rooms.length === 0}
+                    onClick={() => void handleAdminQuickTool('close_all_rooms')}
+                    className="px-3.5 min-h-[38px] rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {busyQuickTool === 'close_all_rooms' ? 'Đang đóng...' : `Đóng Tất Cả Phòng (${rooms.length})`}
+                  </button>
+                </div>
+              </div>
 
               {/* Live Rooms Monitor */}
               <div className="rounded-xl border border-slate-800 bg-[#141824] overflow-hidden">
@@ -1397,6 +1588,53 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                 </div>
               </div>
 
+              {/* Single Primary Admin User ID Configuration */}
+              <div className="bg-[#141824] border border-amber-500/35 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="font-bold text-sm text-amber-300">
+                      Quyền Admin Duy Nhất (theo User ID)
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono-num text-slate-300">
+                    {admin?.adminUserId
+                      ? `Đang chỉ định: ${users.find((x) => x.id === admin.adminUserId)?.username || 'User'} (${admin.adminUserId})`
+                      : 'Chưa thiết lập'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  {isAdminLocked
+                    ? 'Đã khóa vĩnh viễn! Tài khoản này được ghi nhớ mãi mãi và có nút tắt Admin ngay tại Menu chính để mở menu tức thì không cần nhập mã. Không thể thay đổi hoặc gỡ bỏ quyền.'
+                    : 'Khi thiết lập ID tài khoản tại đây, quyền Admin duy nhất sẽ bị khóa vĩnh viễn cho tài khoản đó (kèm nút tắt mở nhanh ở Menu chính).'}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    disabled={isAdminLocked}
+                    value={adminUserIdInput}
+                    onChange={(e) => setAdminUserIdInput(e.target.value)}
+                    placeholder="VD: 3ea6d847-9c48-4769-bbca-216dbdf3d30f"
+                    className="flex-1 min-w-[240px] min-h-[40px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-xs font-mono-num text-white placeholder:text-slate-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                  />
+                  <button
+                    type="button"
+                    disabled={isAdminLocked || busyAdminAssign || !adminUserIdInput.trim()}
+                    onClick={() => handleAssignAdminUserId(adminUserIdInput)}
+                    className="px-3.5 min-h-[40px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-300 disabled:opacity-75 disabled:cursor-not-allowed text-slate-950 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    {isAdminLocked ? (
+                      <>
+                        <Lock className="w-3.5 h-3.5" />
+                        Đã khóa Admin duy nhất
+                      </>
+                    ) : (
+                      'Thiết lập Admin duy nhất'
+                    )}
+                  </button>
+                </div>
+              </div>
+
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -1494,11 +1732,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                             )}
                             <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${badge.dot}`} />
                             <div className="min-w-0">
-                              <div className="font-semibold text-sm text-white truncate">
-                                {u.username}
+                              <div className="font-semibold text-sm text-white truncate flex items-center gap-2">
+                                <span>{u.username}</span>
+                                {admin?.adminUserId === u.id && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-bold">
+                                    ADMIN DUY NHẤT
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-slate-400 font-mono-num">
-                                Tạo: {dateStr} · {u.friendsCount} bạn bè · {fmtNum(u.coins)} xu ·{' '}
+                                ID: {u.id} · Tạo: {dateStr} · {u.friendsCount} bạn bè · {fmtNum(u.coins)} xu ·{' '}
                                 {unlockedIds.length} nhân vật
                               </div>
                             </div>
@@ -1512,6 +1755,41 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
 
                         {userOpen && (
                           <div className="space-y-2 pl-0 sm:pl-7">
+                            <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-[#0B0D14] border border-slate-800 text-xs">
+                              <span className="font-mono-num text-slate-300 break-all">ID: {u.id}</span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await copyTextToClipboard(u.id);
+                                  if (ok) {
+                                    setCopiedUserId(u.id);
+                                    setTimeout(() => setCopiedUserId((prev) => (prev === u.id ? null : prev)), 1500);
+                                  }
+                                }}
+                                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1"
+                              >
+                                {copiedUserId === u.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                                {copiedUserId === u.id ? 'Đã copy' : 'Copy ID'}
+                              </button>
+                              {admin?.adminUserId !== u.id && (
+                                isAdminLocked ? (
+                                  <span className="px-2.5 py-1 rounded bg-slate-800/80 border border-slate-700 text-slate-400 font-semibold flex items-center gap-1 ml-auto cursor-not-allowed">
+                                    <Lock className="w-3 h-3" />
+                                    Đã khóa
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={busyAdminAssign}
+                                    onClick={() => handleAssignAdminUserId(u.id)}
+                                    className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold flex items-center gap-1 ml-auto"
+                                  >
+                                    <ShieldCheck className="w-3 h-3" />
+                                    Đặt làm Admin duy nhất
+                                  </button>
+                                )
+                              )}
+                            </div>
                             {renderUserSection(
                               `u:${u.id}:stats`,
                               'Stats',
@@ -1652,10 +1930,34 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                                   <button
                                     type="button"
                                     disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'max_all_chars')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-lime-600/25 hover:bg-lime-600/40 border border-lime-500/40 text-lime-200 text-[11px] font-bold"
+                                  >
+                                    MAX Lv NV
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
                                     onClick={() => void handleUserAction(u.id, 'unlock_all_accessories')}
                                     className="px-2.5 min-h-[34px] rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold"
                                   >
                                     Mở Full PK (4 ô)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'max_all_accessories')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-sky-600/25 hover:bg-sky-600/40 border border-sky-500/40 text-sky-200 text-[11px] font-bold"
+                                  >
+                                    MAX Lv PK
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'grant_boosts_1h')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/40 text-orange-200 text-[11px] font-bold"
+                                  >
+                                    +1h Full Boost
                                   </button>
                                   <button
                                     type="button"
@@ -1699,6 +2001,55 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                                     <RotateCcw className="w-3 h-3" />
                                     Reset Chỉ Số
                                   </button>
+                                </div>
+
+                                {/* Ban / Unban user */}
+                                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
+                                  {u.isBanned ? (
+                                    <>
+                                      <span className="px-2 py-1 rounded bg-rose-600/25 border border-rose-500/50 text-rose-200 text-[11px] font-bold">
+                                        ĐANG BỊ KHÓA{u.banReason ? `: ${u.banReason}` : ''}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(userActionBusy)}
+                                        onClick={() => void handleUserAction(u.id, 'unban_user')}
+                                        className="px-3 min-h-[34px] rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold"
+                                      >
+                                        Gỡ Ban (Mở Khóa)
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <input
+                                        type="text"
+                                        value={banReasonByUser[u.id] || ''}
+                                        onChange={(e) =>
+                                          setBanReasonByUser((prev) => ({
+                                            ...prev,
+                                            [u.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="Lý do ban (tùy chọn)..."
+                                        className="flex-1 min-w-[160px] min-h-[34px] px-2.5 rounded-lg bg-[#0B0D14] border border-slate-700 text-xs text-white placeholder:text-slate-500"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(userActionBusy)}
+                                        onClick={() =>
+                                          void handleUserAction(
+                                            u.id,
+                                            'ban_user',
+                                            undefined,
+                                            banReasonByUser[u.id] || ''
+                                          )
+                                        }
+                                        className="px-3 min-h-[34px] rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                                      >
+                                        Ban Tài Khoản
+                                      </button>
+                                    </>
+                                  )}
                                 </div>
                               </div>
                             )}
@@ -2108,7 +2459,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                 </button>
               </form>
             </div>
-          ) : (
+          ) : tab === 'backup' ? (
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* Export & Restore card */}
@@ -2235,7 +2586,266 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                 </div>
               </div>
             </div>
-          )}
+          ) : tab === 'season' ? (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-amber-500/30 bg-[#141824] p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-xl font-bold uppercase text-amber-300">
+                      Quản lý Mùa Giải (Season #{admin?.season?.seasonNumber ?? 1})
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      {admin?.season
+                        ? `Kết thúc dự kiến: ${new Date(admin.season.endsAt).toLocaleString('vi-VN')}`
+                        : 'Đang tải trạng thái mùa giải...'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={seasonEnabled}
+                        onChange={(e) => setSeasonEnabled(e.target.checked)}
+                      />
+                      Bật hệ thống mùa giải
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={seasonAutoReset}
+                        onChange={(e) => setSeasonAutoReset(e.target.checked)}
+                      />
+                      Tự động reset khi hết hạn
+                    </label>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <label className="space-y-1 text-xs text-slate-400">
+                    <span>Tên mùa giải</span>
+                    <input
+                      type="text"
+                      value={seasonName}
+                      onChange={(e) => setSeasonName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs text-slate-400">
+                    <span>Thời lượng (ngày)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={seasonDurationDays}
+                      onChange={(e) => setSeasonDurationDays(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs text-slate-400">
+                    <span>Tỷ lệ giữ điểm RP (%)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={seasonSoftRatio}
+                      onChange={(e) => setSeasonSoftRatio(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs text-slate-400">
+                    <span>Điểm gốc sau reset</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={seasonBasePoints}
+                      onChange={(e) => setSeasonBasePoints(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
+                    />
+                  </label>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Phần thưởng theo bậc Rank
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {seasonRewards.map((tier, idx) => (
+                      <div
+                        key={tier.rankId}
+                        className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-[#0B0D14] border border-slate-800 text-xs"
+                      >
+                        <span className="font-bold text-amber-300 min-w-[92px]">{tier.label}</span>
+                        <span className="text-slate-500 font-mono-num">
+                          ≥{(admin?.rankThresholds?.[tier.rankId as keyof RankThresholdsConfig] ?? RANK_TIERS.find((t) => t.id === tier.rankId)?.minPoints ?? tier.minPoints).toLocaleString('vi-VN')} RP
+                        </span>
+                        <label className="flex items-center gap-1 text-slate-300 ml-auto">
+                          Xu
+                          <input
+                            type="number"
+                            min={0}
+                            value={tier.coins}
+                            onChange={(e) =>
+                              setSeasonRewards((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, coins: Math.max(0, Number(e.target.value) || 0) } : r))
+                              )
+                            }
+                            className="w-20 px-2 py-1 rounded bg-[#141824] border border-slate-700 text-white font-mono-num"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1 text-slate-300">
+                          Vé
+                          <input
+                            type="number"
+                            min={0}
+                            value={tier.skinTickets}
+                            onChange={(e) =>
+                              setSeasonRewards((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, skinTickets: Math.max(0, Number(e.target.value) || 0) } : r))
+                              )
+                            }
+                            className="w-14 px-2 py-1 rounded bg-[#141824] border border-slate-700 text-white font-mono-num"
+                          />
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={seasonBusy}
+                    onClick={handleSaveSeason}
+                    className="px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center gap-2"
+                  >
+                    <Save className="w-4 h-4" />
+                    Lưu cấu hình mùa giải
+                  </button>
+                  {!confirmSeasonReset ? (
+                    <button
+                      type="button"
+                      disabled={seasonBusy}
+                      onClick={() => setConfirmSeasonReset(true)}
+                      className="px-4 py-2.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-200 font-bold text-sm flex items-center gap-2"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Kết thúc &amp; Reset Mùa Ngay
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={seasonBusy}
+                        onClick={handleManualResetSeason}
+                        className="px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm"
+                      >
+                        Xác nhận Reset &amp; Trao Thưởng
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmSeasonReset(false)}
+                        className="px-3 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm"
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-[#141824] p-4 space-y-3">
+                <div className="text-sm font-bold text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-sky-400" />
+                  Lịch sử mùa giải
+                </div>
+                {!admin?.season?.history?.length ? (
+                  <div className="text-xs text-slate-400">Chưa có mùa giải nào kết thúc.</div>
+                ) : (
+                  <div className="space-y-2 max-h-[260px] overflow-y-auto">
+                    {admin.season.history.map((h) => (
+                      <div
+                        key={h.seasonNumber}
+                        className="p-3 rounded-lg bg-[#0B0D14] border border-slate-800 text-xs flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="font-bold text-white">
+                            {h.name} (#{h.seasonNumber})
+                          </div>
+                          <div className="text-slate-400">
+                            {new Date(h.endedAt).toLocaleString('vi-VN')} · {h.totalPlayersRewarded} người nhận thưởng
+                          </div>
+                        </div>
+                        {h.topPlayers.length > 0 && (
+                          <div className="text-amber-300 font-semibold">
+                            Top 1: {h.topPlayers[0].username} ({h.topPlayers[0].rankPoints} RP)
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Rank RP Thresholds Editor */}
+              <div className="rounded-xl border border-amber-500/35 bg-[#141824] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-white flex items-center gap-2">
+                      <Trophy className="w-4 h-4 text-amber-400" />
+                      Chỉnh Mốc RP Lên Hạng
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Đặt mức RP tối thiểu cho từng hạng (VD: sửa Vàng thành 1000 RP). Đồng bộ trực tiếp tới mọi người chơi.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRankThresholdsDraft({ ...DEFAULT_RANK_THRESHOLDS })}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                  >
+                    Đặt mặc định
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {RANK_TIERS.map((tier) => (
+                    <label key={tier.id} className="space-y-1 text-xs">
+                      <span className="font-bold flex items-center gap-1.5" style={{ color: tier.color }}>
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tier.color }} />
+                        {tier.name}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={50000}
+                        disabled={tier.id === 'dong'}
+                        value={tier.id === 'dong' ? 0 : rankThresholdsDraft[tier.id]}
+                        onChange={(e) => {
+                          if (tier.id === 'dong') return;
+                          const n = Math.max(0, Math.min(50000, Math.floor(Number(e.target.value) || 0)));
+                          setRankThresholdsDraft((prev) => ({
+                            ...prev,
+                            [tier.id]: n,
+                          }));
+                        }}
+                        className="w-full min-h-[38px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 text-white font-mono-num text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busyThresholds}
+                  onClick={() => void handleSaveRankThresholds()}
+                  className="px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center gap-2"
+                >
+                  <Save className="w-4 h-4" />
+                  {busyThresholds ? 'Đang lưu...' : 'Lưu Mốc RP Rank'}
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

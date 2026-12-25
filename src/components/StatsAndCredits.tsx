@@ -173,12 +173,12 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
                       )}
                     </div>
                     <div className="flex flex-col items-end gap-1 shrink-0">
-                      {!ach.exclusiveReward && ach.reward > 0 && (
+                      {ach.reward > 0 && (
                         <div className="font-mono-num text-sm font-bold text-amber-400">
-                          +{ach.reward} Xu
+                          +{ach.reward.toLocaleString('vi-VN')} Xu
                         </div>
                       )}
-                      {!ach.exclusiveReward && ach.ticketReward && ach.ticketReward > 0 && (
+                      {ach.ticketReward && ach.ticketReward > 0 && (
                         <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 font-mono-num text-[11px] font-bold text-purple-200">
                           <Ticket className="w-3 h-3 text-purple-300" />
                           +{ach.ticketReward} Vé
@@ -322,23 +322,6 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
     const upper = raw.toUpperCase();
     if (!raw) return;
 
-    if (raw === 'taodz') {
-      soundEngine.unlock();
-      setSubmittingCode(true);
-      const res = await socialClient.unlockAdmin('taodz');
-      setSubmittingCode(false);
-      if (res.ok) {
-        soundEngine.playSfx('buy');
-        setCodeInput('');
-        setFeedback({ ok: true, text: 'Đã mở khóa Trang Quản Trị Admin!' });
-        onOpenAdmin?.();
-      } else {
-        soundEngine.playSfx('click');
-        setFeedback({ ok: false, text: res.error || 'Không thể mở Admin.' });
-      }
-      return;
-    }
-
     if (raw === 'LInXJXcV1NMJlMnT') {
       soundEngine.unlock();
       if (redeemedCodes.includes('LInXJXcV1NMJlMnT')) {
@@ -395,9 +378,14 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         return;
       }
       setSubmittingCode(true);
-      const res = await socialClient.redeemGiftCode(upper);
+      const res = await socialClient.redeemGiftCode(raw);
       setSubmittingCode(false);
-      if (res.ok && res.giftCode) {
+      if (res.ok && res.adminUnlocked) {
+        soundEngine.playSfx('buy');
+        setCodeInput('');
+        setFeedback({ ok: true, text: 'Đã mở khóa Trang Quản Trị Admin!' });
+        onOpenAdmin?.();
+      } else if (res.ok && res.giftCode) {
         onRedeemCustomGiftCode?.(res.giftCode);
         setCodeInput('');
         const parts: string[] = [];

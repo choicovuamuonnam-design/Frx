@@ -28,6 +28,7 @@ const ACTION_LABELS: { action: ControlAction; label: string }[] = [
   { action: 'block', label: 'Đỡ Đòn (Block)' },
   { action: 'dash', label: 'Lướt / Né (Dash)' },
   { action: 'rage', label: 'Kích Hoạt Nộ (Rage)' },
+  { action: 'burst', label: 'Burst (-50% Nộ / -25% TG khi bật Nộ · 100 DMG · Choáng 3s)' },
 ];
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
