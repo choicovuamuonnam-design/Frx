@@ -3,6 +3,7 @@ import {
   Check,
   Coins,
   Copy,
+  Flame,
   Gift,
   Plus,
   RefreshCw,
@@ -33,7 +34,7 @@ import {
   Swords,
   Trophy,
 } from 'lucide-react';
-import type { SeasonRewardTier, WhatsNewGiftCodeEntry, WhatsNewSectionPayload } from '../game/types';
+import type { SeasonPodiumReward, SeasonRewardTier, WhatsNewGiftCodeEntry, WhatsNewSectionPayload } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { copyTextToClipboard } from '../game/clipboard';
 import { CHARACTERS } from '../game/characters';
@@ -43,6 +44,9 @@ import {
   RANK_TIERS,
   RankThresholdsConfig,
 } from '../game/ranks';
+import { BOSS_DAILY_LIMIT } from '../game/bossDaily';
+import { TOWER_DAILY_LIMIT } from '../game/towerDaily';
+import { formatClearTimeMs, getWeeklyChallengeForKey } from '../game/weeklyChallenge';
 import {
   AdminSnapshot,
   FriendPresenceStatus,
@@ -133,6 +137,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
   const [seasonSoftRatio, setSeasonSoftRatio] = useState(50);
   const [seasonBasePoints, setSeasonBasePoints] = useState(100);
   const [seasonRewards, setSeasonRewards] = useState<SeasonRewardTier[]>([]);
+  const [seasonPodiumRewards, setSeasonPodiumRewards] = useState<
+    [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward]
+  >([
+    { coins: 5000, skinTickets: 15 },
+    { coins: 3000, skinTickets: 10 },
+    { coins: 1500, skinTickets: 5 },
+  ]);
   const [seasonBusy, setSeasonBusy] = useState(false);
   const [confirmSeasonReset, setConfirmSeasonReset] = useState(false);
 
@@ -146,6 +157,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
     setSeasonSoftRatio(Math.round(s.softResetRatio * 100));
     setSeasonBasePoints(s.baseResetPoints);
     setSeasonRewards(s.rewards.map((r) => ({ ...r })));
+    if (Array.isArray(s.podiumRewards) && s.podiumRewards.length === 3) {
+      setSeasonPodiumRewards([
+        { ...s.podiumRewards[0] },
+        { ...s.podiumRewards[1] },
+        { ...s.podiumRewards[2] },
+      ]);
+    }
   }, [admin?.season?.seasonNumber, admin?.season?.startedAt, admin?.season?.name]);
 
   const handleSaveSeason = async () => {
@@ -163,6 +181,20 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
         minPoints:
           RANK_TIERS.find((t) => t.id === r.rankId)?.minPoints ?? r.minPoints,
       })),
+      podiumRewards: [
+        {
+          coins: Math.max(0, Math.floor(Number(seasonPodiumRewards[0].coins) || 0)),
+          skinTickets: Math.max(0, Math.floor(Number(seasonPodiumRewards[0].skinTickets) || 0)),
+        },
+        {
+          coins: Math.max(0, Math.floor(Number(seasonPodiumRewards[1].coins) || 0)),
+          skinTickets: Math.max(0, Math.floor(Number(seasonPodiumRewards[1].skinTickets) || 0)),
+        },
+        {
+          coins: Math.max(0, Math.floor(Number(seasonPodiumRewards[2].coins) || 0)),
+          skinTickets: Math.max(0, Math.floor(Number(seasonPodiumRewards[2].skinTickets) || 0)),
+        },
+      ],
     });
     setSeasonBusy(false);
     setFeedback({
@@ -242,9 +274,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
   const [massScope, setMassScope] = useState<'online' | 'all'>('online');
   const [massCoins, setMassCoins] = useState('500');
   const [massTickets, setMassTickets] = useState('2');
+  const [massShards, setMassShards] = useState('0');
   const [massNote, setMassNote] = useState('');
   const [busyMassReward, setBusyMassReward] = useState(false);
   const [busyRoomCode, setBusyRoomCode] = useState<string | null>(null);
+  const [busyWeeklyAction, setBusyWeeklyAction] = useState<string | null>(null);
+  const [confirmResetWeekly, setConfirmResetWeekly] = useState(false);
   const [userActionBusy, setUserActionBusy] = useState<string | null>(null);
   const [userAmountById, setUserAmountById] = useState<Record<string, string>>({});
 
@@ -673,7 +708,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
   };
 
   const [busyQuickTool, setBusyQuickTool] = useState<string | null>(null);
-  const handleAdminQuickTool = async (kind: 'restock_shop' | 'reset_boss_all' | 'close_all_rooms') => {
+  const handleAdminQuickTool = async (
+    kind: 'restock_shop' | 'reset_boss_all' | 'reset_tower_all' | 'close_all_rooms'
+  ) => {
     if (busyQuickTool) return;
     soundEngine.playSfx('click');
     setBusyQuickTool(kind);
@@ -682,13 +719,44 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
         ? await socialClient.restockAdminDailyShop()
         : kind === 'reset_boss_all'
           ? await socialClient.resetAllBossDaily()
-          : await socialClient.closeAllAdminRooms();
+          : kind === 'reset_tower_all'
+            ? await socialClient.resetAllTowerDaily()
+            : await socialClient.closeAllAdminRooms();
     setBusyQuickTool(null);
     if (res.ok) {
       soundEngine.playSfx('buy');
       setFeedback({ ok: true, text: res.message || 'Thao tác thành công!' });
     } else {
       setFeedback({ ok: false, text: res.error || 'Không thể thực hiện thao tác.' });
+    }
+  };
+
+  const handleDeleteWeeklyEntry = async (userId: string, username: string) => {
+    if (busyWeeklyAction) return;
+    soundEngine.playSfx('click');
+    setBusyWeeklyAction(`del:${userId}`);
+    const res = await socialClient.deleteAdminWeeklyEntry(userId);
+    setBusyWeeklyAction(null);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: res.message || `Đã xóa kỷ lục của ${username}!` });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể xóa kỷ lục Thử Thách Tuần.' });
+    }
+  };
+
+  const handleResetWeeklyChallenge = async () => {
+    if (busyWeeklyAction) return;
+    soundEngine.playSfx('click');
+    setBusyWeeklyAction('reset_all');
+    const res = await socialClient.resetAdminWeeklyChallenge();
+    setBusyWeeklyAction(null);
+    setConfirmResetWeekly(false);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: res.message || 'Đã reset BXH Thử Thách Tuần!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể reset BXH Thử Thách Tuần.' });
     }
   };
 
@@ -738,6 +806,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
       scope: massScope,
       coins: Math.max(0, Math.floor(Number(massCoins) || 0)),
       skinTickets: Math.max(0, Math.floor(Number(massTickets) || 0)),
+      forgeShards: Math.max(0, Math.floor(Number(massShards) || 0)),
       note: massNote.trim(),
     });
     setBusyMassReward(false);
@@ -752,8 +821,17 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
 
   const rooms = admin?.rooms ?? [];
   const auditLogs = admin?.auditLogs ?? [];
+  const weeklyChallenge = admin?.weeklyChallenge;
+  const weeklyChallengeDef = useMemo(
+    () => (weeklyChallenge?.weekKey ? getWeeklyChallengeForKey(weeklyChallenge.weekKey) : null),
+    [weeklyChallenge?.weekKey]
+  );
   const totalServerCoins = useMemo(
     () => users.reduce((sum, u) => sum + (Number(u.coins) || 0), 0),
+    [users]
+  );
+  const totalServerShards = useMemo(
+    () => users.reduce((sum, u) => sum + (Number(u.forgeShards) || 0), 0),
     [users]
   );
   const onlineUsersCount = useMemo(
@@ -1078,6 +1156,10 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                   <div className="font-mono-num text-2xl font-extrabold text-amber-300 mt-1">
                     {fmtNum(totalServerCoins)}
                   </div>
+                  <div className="text-[11px] text-orange-300/90 mt-1 flex items-center gap-1 font-mono-num">
+                    <Flame className="w-3 h-3 shrink-0" />
+                    Mảnh Rèn: <strong>{fmtNum(totalServerShards)}</strong>
+                  </div>
                 </div>
               </div>
 
@@ -1092,7 +1174,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                     Phát Quà Toàn Server
                   </h3>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-400 mb-1">
                       Đối tượng nhận
@@ -1130,6 +1212,19 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                       value={massTickets}
                       onChange={(e) => setMassTickets(e.target.value)}
                       className="w-full min-h-[42px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 text-sm text-white font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-orange-300 mb-1">
+                      Mảnh Rèn (Đột phá)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={massShards}
+                      onChange={(e) => setMassShards(e.target.value)}
+                      className="w-full min-h-[42px] px-3 rounded-lg bg-[#0B0D14] border border-orange-500/40 text-sm text-white font-mono-num"
                     />
                   </div>
                   <div>
@@ -1183,6 +1278,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                   </button>
                   <button
                     type="button"
+                    disabled={Boolean(busyQuickTool)}
+                    onClick={() => void handleAdminQuickTool('reset_tower_all')}
+                    className="px-3.5 min-h-[38px] rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/40 text-orange-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    {busyQuickTool === 'reset_tower_all' ? 'Đang reset...' : 'Reset Lượt Tháp Toàn Server'}
+                  </button>
+                  <button
+                    type="button"
                     disabled={Boolean(busyQuickTool) || rooms.length === 0}
                     onClick={() => void handleAdminQuickTool('close_all_rooms')}
                     className="px-3.5 min-h-[38px] rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
@@ -1191,6 +1295,117 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                     {busyQuickTool === 'close_all_rooms' ? 'Đang đóng...' : `Đóng Tất Cả Phòng (${rooms.length})`}
                   </button>
                 </div>
+              </div>
+
+              {/* Weekly Challenge Leaderboard Moderation */}
+              <div className="rounded-xl border border-amber-500/25 bg-[#141824] overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="font-display text-xl font-bold uppercase text-amber-300 flex items-center gap-2">
+                      <Trophy className="w-4 h-4 shrink-0" />
+                      Thử Thách Tuần (BXH)
+                      {weeklyChallenge?.weekKey && (
+                        <span className="font-mono-num text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 normal-case">
+                          {weeklyChallenge.weekKey}
+                        </span>
+                      )}
+                    </h3>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {weeklyChallengeDef ? (
+                        <>
+                          Đề tuần: <strong className="text-slate-200">{weeklyChallengeDef.title}</strong> ·{' '}
+                        </>
+                      ) : null}
+                      {weeklyChallenge?.entries?.length ?? 0} người chơi đã ghi kỷ lục
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {confirmResetWeekly ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={Boolean(busyWeeklyAction)}
+                          onClick={() => void handleResetWeeklyChallenge()}
+                          className="px-3 min-h-[34px] rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          {busyWeeklyAction === 'reset_all' ? 'Đang reset...' : 'Xác nhận xóa hết'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(busyWeeklyAction)}
+                          onClick={() => setConfirmResetWeekly(false)}
+                          className="px-2.5 min-h-[34px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-bold"
+                        >
+                          Hủy
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={Boolean(busyWeeklyAction) || !weeklyChallenge?.entries?.length}
+                        onClick={() => setConfirmResetWeekly(true)}
+                        className="px-3 min-h-[34px] rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reset BXH Tuần
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {!weeklyChallenge?.entries?.length ? (
+                  <div className="p-6 text-center text-sm text-slate-500">
+                    Chưa có kỷ lục Thử Thách Tuần nào trong tuần này.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-800 max-h-72 overflow-y-auto">
+                    {weeklyChallenge.entries.slice(0, 50).map((entry, idx) => (
+                      <div
+                        key={entry.userId}
+                        className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`font-mono-num text-xs font-extrabold w-7 text-center shrink-0 ${
+                              idx === 0
+                                ? 'text-amber-300'
+                                : idx === 1
+                                  ? 'text-slate-200'
+                                  : idx === 2
+                                    ? 'text-orange-300'
+                                    : 'text-slate-400'
+                            }`}
+                          >
+                            #{idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white truncate">
+                              {entry.username}
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-mono-num truncate">
+                              ID: {entry.userId} · {new Date(entry.achievedAt).toLocaleString('vi-VN')}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-num text-xs font-extrabold px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
+                            {formatClearTimeMs(entry.clearTimeMs)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={Boolean(busyWeeklyAction)}
+                            onClick={() => void handleDeleteWeeklyEntry(entry.userId, entry.username)}
+                            className="px-2.5 min-h-[32px] rounded-lg bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                            title="Xóa kỷ lục (chống gian lận)"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            {busyWeeklyAction === `del:${entry.userId}` ? 'Đang xóa...' : 'Xóa'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Live Rooms Monitor */}
@@ -1694,6 +1909,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                       ['Thắng Expert', fmtNum(u.expertWins)],
                       ['Thắng Boss Expert', fmtNum(u.bossExpertWins)],
                       ['Thành tích', fmtNum(u.achievementsCount)],
+                      ['Lượt Boss hôm nay', `${u.bossDailyCount ?? 0}/${BOSS_DAILY_LIMIT}`],
+                      ['Lượt Tháp hôm nay', `${u.towerDailyCount ?? 0}/${TOWER_DAILY_LIMIT}`],
                       [
                         'Raid nhanh nhất',
                         u.fastestRaidMs ? `${(u.fastestRaidMs / 1000).toFixed(1)}s` : '—',
@@ -1703,8 +1920,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                       ['Xu hiện có', fmtNum(u.coins)],
                       ['Tổng xu đã kiếm', fmtNum(u.totalCoinsEarned)],
                       ['Vé Gacha Skin', fmtNum(u.skinTickets)],
+                      ['Mảnh Rèn', fmtNum(u.forgeShards ?? 0)],
                       ['Skin đang sở hữu', fmtNum(u.ownedSkinsCount)],
                       ['Phụ kiện đã mở', fmtNum(u.unlockedAccessoriesCount)],
+                      [
+                        'Đột phá PK Lv.10',
+                        `${u.accessoryBreakthroughsCount ?? 0}/${ACCESSORIES.length}`,
+                      ],
                     ];
                     const gridOf = (rows: [string, string][]) => (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
@@ -1742,7 +1964,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                               </div>
                               <div className="text-[11px] text-slate-400 font-mono-num">
                                 ID: {u.id} · Tạo: {dateStr} · {u.friendsCount} bạn bè · {fmtNum(u.coins)} xu ·{' '}
-                                {unlockedIds.length} nhân vật
+                                {fmtNum(u.forgeShards ?? 0)} mảnh · {unlockedIds.length} nhân vật
                               </div>
                             </div>
                           </div>
@@ -1894,6 +2116,34 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                                     onClick={() =>
                                       void handleUserAction(
                                         u.id,
+                                        'add_shards',
+                                        Math.floor(Number(userAmountById[u.id] ?? 5) || 0)
+                                      )
+                                    }
+                                    className="px-2.5 min-h-[36px] rounded-lg bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs font-bold"
+                                  >
+                                    + Mảnh Rèn
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u.id,
+                                        'set_shards',
+                                        Math.max(0, Math.floor(Number(userAmountById[u.id] ?? 0) || 0))
+                                      )
+                                    }
+                                    className="px-2.5 min-h-[36px] rounded-lg bg-orange-900/60 hover:bg-orange-800/70 border border-orange-500/40 text-orange-200 text-xs font-bold"
+                                  >
+                                    Đặt Mảnh Rèn
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u.id,
                                         'add_rp',
                                         Math.floor(Number(userAmountById[u.id] ?? 100) || 0)
                                       )
@@ -1991,6 +2241,24 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                                   >
                                     <RotateCcw className="w-3 h-3" />
                                     Reset Boss Ngày
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'reset_tower_daily')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-orange-600/20 hover:bg-orange-600/35 border border-orange-500/40 text-orange-200 text-[11px] font-bold inline-flex items-center gap-1"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    Reset Tháp Ngày
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'reset_breakthroughs')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold inline-flex items-center gap-1"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    Reset Đột Phá PK
                                   </button>
                                   <button
                                     type="button"
@@ -2662,6 +2930,61 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                       className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
                     />
                   </label>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                    <Trophy className="w-3.5 h-3.5" />
+                    Thưởng đặc biệt giải Top 1, 2, 3 (Cộng thêm vào thưởng Rank)
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    {[
+                      { idx: 0 as const, label: 'TOP 1', border: 'border-amber-400/50', text: 'text-amber-300', bg: 'bg-amber-500/10' },
+                      { idx: 1 as const, label: 'TOP 2', border: 'border-slate-300/45', text: 'text-slate-200', bg: 'bg-slate-400/10' },
+                      { idx: 2 as const, label: 'TOP 3', border: 'border-orange-400/45', text: 'text-orange-300', bg: 'bg-orange-500/10' },
+                    ].map(({ idx, label, border, text, bg }) => (
+                      <div
+                        key={label}
+                        className={`flex flex-wrap items-center gap-2 p-2.5 rounded-lg border ${border} ${bg} text-xs`}
+                      >
+                        <span className={`font-extrabold min-w-[46px] ${text}`}>{label}</span>
+                        <label className="flex items-center gap-1 text-slate-200 ml-auto">
+                          Xu
+                          <input
+                            type="number"
+                            min={0}
+                            value={seasonPodiumRewards[idx].coins}
+                            onChange={(e) => {
+                              const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                              setSeasonPodiumRewards((prev) => {
+                                const next = [...prev] as [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward];
+                                next[idx] = { ...next[idx], coins: val };
+                                return next;
+                              });
+                            }}
+                            className="w-20 px-2 py-1 rounded bg-[#0B0D14] border border-slate-700 text-white font-mono-num"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1 text-slate-200">
+                          Vé
+                          <input
+                            type="number"
+                            min={0}
+                            value={seasonPodiumRewards[idx].skinTickets}
+                            onChange={(e) => {
+                              const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                              setSeasonPodiumRewards((prev) => {
+                                const next = [...prev] as [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward];
+                                next[idx] = { ...next[idx], skinTickets: val };
+                                return next;
+                              });
+                            }}
+                            className="w-14 px-2 py-1 rounded bg-[#0B0D14] border border-slate-700 text-white font-mono-num"
+                          />
+                        </label>
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="space-y-2">

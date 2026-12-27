@@ -8,7 +8,7 @@ export const TOWER_TOTAL_FLOORS = 10;
 export const TOWER_BOSS_FLOORS = [5, 10] as const;
 export const TOWER_HEAL_RATIO = 0.3;
 export const TOWER_ROUND_TIME_SEC = 180;
-export const TOWER_ENTRY_FEE_COINS = 2000;
+export const TOWER_ENTRY_FEE_COINS = 3000;
 export const TOWER_SPAWN_INTERVAL_SEC = 5;
 export const TOWER_COIN_MULT = 1.5;
 export const TOWER_RESUME_STORAGE_KEY = 'frx_tower_resume_v1';
@@ -17,6 +17,7 @@ export interface TowerFloorReward {
   floor: number;
   coins: number;
   skinTickets: number;
+  forgeShards: number;
   rankPoints: number;
   isBoss: boolean;
 }
@@ -193,7 +194,7 @@ export function getTowerWaveConfig(
 }
 
 export function getTowerFloorDifficulty(floor: number, chosen?: TowerDifficulty): TowerDifficulty {
-  if (isTowerBossFloor(floor)) return 'easy'; // Boss Hắc Đế Hư Không mode Easy per spec!
+  if (isTowerBossFloor(floor)) return 'normal'; // Boss Hắc Đế Hư Không mode Normal per spec!
   if (chosen) return chosen;
   if (floor <= 3) return 'easy';
   if (floor <= 6) return 'normal';
@@ -201,15 +202,35 @@ export function getTowerFloorDifficulty(floor: number, chosen?: TowerDifficulty)
   return 'expert';
 }
 
+const TOWER_TICKETS_BY_DIFF: Record<TowerDifficulty, readonly number[]> = {
+  // Totals across 10 floors: Easy=6, Normal=12, Hard=18, Expert=24 (down from 55 flat!)
+  easy:   [0, 0, 0, 1, 1, 0, 1, 0, 1, 2],
+  normal: [0, 1, 0, 1, 2, 1, 1, 1, 1, 4],
+  hard:   [0, 1, 1, 1, 3, 1, 2, 1, 2, 6],
+  expert: [1, 1, 1, 2, 4, 1, 2, 2, 2, 8],
+};
+
+const TOWER_BOSS_SHARDS_BY_DIFF: Record<TowerDifficulty, { f5: number; f10: number }> = {
+  easy: { f5: 1, f10: 1 },
+  normal: { f5: 1, f10: 2 },
+  hard: { f5: 2, f10: 3 },
+  expert: { f5: 2, f10: 4 },
+};
+
 export function getTowerFloorReward(floor: number, difficulty: TowerDifficulty = 'normal'): TowerFloorReward {
   const safeFloor = Math.max(1, Math.min(TOWER_TOTAL_FLOORS, Math.floor(floor)));
   const isBoss = isTowerBossFloor(safeFloor);
   const mult = getTowerDifficultyPreset(difficulty).rewardMult;
+  const ticketTable = TOWER_TICKETS_BY_DIFF[difficulty] || TOWER_TICKETS_BY_DIFF.normal;
+  const skinTickets = ticketTable[safeFloor - 1] ?? 0;
+  const shardCfg = TOWER_BOSS_SHARDS_BY_DIFF[difficulty] || TOWER_BOSS_SHARDS_BY_DIFF.normal;
+
   if (safeFloor === 10) {
     return {
       floor: safeFloor,
       coins: Math.round(1200 * TOWER_COIN_MULT * mult),
-      skinTickets: 10,
+      skinTickets,
+      forgeShards: shardCfg.f10,
       rankPoints: Math.round(60 * mult),
       isBoss: true,
     };
@@ -218,7 +239,8 @@ export function getTowerFloorReward(floor: number, difficulty: TowerDifficulty =
     return {
       floor: safeFloor,
       coins: Math.round(500 * TOWER_COIN_MULT * mult),
-      skinTickets: 5,
+      skinTickets,
+      forgeShards: shardCfg.f5,
       rankPoints: Math.round(25 * mult),
       isBoss: true,
     };
@@ -226,7 +248,8 @@ export function getTowerFloorReward(floor: number, difficulty: TowerDifficulty =
   return {
     floor: safeFloor,
     coins: Math.round((90 + safeFloor * 35) * TOWER_COIN_MULT * mult),
-    skinTickets: safeFloor,
+    skinTickets,
+    forgeShards: 0,
     rankPoints: Math.round((6 + safeFloor * 2) * mult),
     isBoss,
   };
@@ -238,19 +261,22 @@ export function getTowerTotalRewardsForClearedFloor(
 ): {
   coins: number;
   skinTickets: number;
+  forgeShards: number;
   rankPoints: number;
 } {
   let coins = 0;
   let skinTickets = 0;
+  let forgeShards = 0;
   let rankPoints = 0;
   const maxFloor = Math.max(0, Math.min(TOWER_TOTAL_FLOORS, Math.floor(highestClearedFloor)));
   for (let f = 1; f <= maxFloor; f++) {
     const r = getTowerFloorReward(f, difficulty);
     coins += r.coins;
     skinTickets += r.skinTickets;
+    forgeShards += r.forgeShards;
     rankPoints += r.rankPoints;
   }
-  return { coins, skinTickets, rankPoints };
+  return { coins, skinTickets, forgeShards, rankPoints };
 }
 
 /** Pick 3 distinct random accessories (all at max level) excluding already owned tower picks if possible. */

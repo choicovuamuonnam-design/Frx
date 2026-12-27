@@ -20,48 +20,59 @@ const BADGE_COLOR_CLASSES: Record<WhatsNewSectionPayload['badgeColor'], string> 
 };
 
 const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 12',
-  subtitle: 'Jungle Boy • Burst Thoát Combo • Leo Tháp 10 Tầng • Truy Nã Online • Buff Ace & Nerf Kashimo',
+  version: 'UPDATE 13',
+  subtitle: 'Rework Graviton • Thử Thách Tuần • Đột Phá Lv.10 • Thành Tựu Leo Tháp • Cân Bằng Burst & Boss',
   updatedAt: 0,
   sections: [
     {
-      badge: 'TƯỚNG MỚI',
+      badge: 'REWORK TƯỚNG',
       badgeColor: 'emerald',
-      title: 'Jungle Boy — Chiến Binh Rừng Xanh (850 Xu)',
+      title: 'Graviton — Làm Lại Toàn Bộ Bộ Chiêu',
       items: [
-        'Nội tại: Tăng +10% toàn bộ chỉ số khi thi đấu ở map Rừng Ma Thuật và Đỉnh Tuyết Vĩnh Cửu.',
-        'C1: Lao tới chém 2 nhát cắt chéo gây choáng (block được). C2: Biến ra sau quật liên tục gây choáng 1s và chảy máu 2s sau khi kết thúc. C3: Ném dây rừng kéo đối thủ gây choáng 2s (block được).',
-        'Nộ C1: Gầm rừng xanh gây choáng AoE 3s. Nộ C2: Cổ thụ từ lưng lao tới quật đối thủ vào tường (1.4s). Nộ C3: Thế Phản Đòn (Counter) phá block & choáng ngược.',
-      ],
-    },
-    {
-      badge: 'COMBO & CÂN BẰNG',
-      badgeColor: 'sky',
-      title: 'Burst (Single & Online) • Ace • Kashimo',
-      items: [
-        'Rework Burst: kích hoạt BẤT KỲ LÚC NÀO (không cần bị combo ≥5 hit), tốn 50% Nộ (không giới hạn số lần), gây 100 sát thương + choáng 3 giây (không đẩy lùi).',
-        'Tùy chỉnh phím Burst riêng cho Player 1 ([B]) & Player 2 ([M]) trong Cài đặt, cùng nút Burst riêng tùy chỉnh vị trí/kích cỡ trên Mobile.',
-        'Ace C2 (Thổi Lửa): tăng tầm rộng x2 và thổi tan chiêu Sương Tịnh cùng đạn băng. Kashimo: hồi chiêu x1.2. Đổi tên "Boss 4 Pha" thành "Boss".',
+        'C1 (Điểm Kỳ Dị): tạo điểm kỳ dị trong lòng bàn tay, bóp méo màn hình cả hai bên, hút & choáng 0.5s rồi phát nổ đẩy lùi. Giữ tối đa 1s để tăng uy lực. Tầm hút/nổ rộng 70% bản đồ, càng xa sát thương càng giảm (100% ở gần → ~22% ở rìa).',
+        'C2 (Cầu Trọng Lực): giữ vô thời hạn quả cầu trên đầu tự nhặt & phóng mảnh vỡ về phía địch gây sát thương nhỏ liên tục và choáng; sau ~3.5s sẽ chậm & yếu dần.',
+        'C3 (Tiểu Hành Tinh): bắn luồng trọng lực lên trời kéo tiểu hành tinh khổng lồ rơi vào vòng tròn tím đang thu nhỏ tại vị trí địch, phá bệ đứng & tạo hố va chạm.',
       ],
     },
     {
       badge: 'CHẾ ĐỘ MỚI',
       badgeColor: 'amber',
-      title: 'Leo Tháp 10 Tầng (Single & Online 2–4P)',
+      title: 'Thử Thách Tuần • Cải Tiến Hướng Dẫn • Chạy Mượt Mọi FPS',
       items: [
-        'Bản đồ mỗi tầng bắt buộc RANDOM. Chọn 4 độ khó nhân hệ số thưởng. Tầng thường spawn dần 10–20 tướng ngẫu nhiên (trong 28 nhân vật, 1/2 HP & chỉ số, kỹ năng như Bot thật).',
-        'Leo Tháp Online nằm ngay trong mục chọn Thể loại phòng đấu và yêu cầu ít nhất 2 người chơi Đội Đỏ cùng hợp lực.',
-        'Sau mỗi tầng hồi +30% HP và chọn 1 trong 3 phụ kiện ngẫu nhiên MAX Lv.10. Tầng 5 & 10 là Boss Hắc Đế Hư Không (Easy).',
+        'Thêm Thử Thách Tuần có Bảng Xếp Hạng: mỗi tuần 1 đề mới (cùng tướng, cùng bản đồ, cùng luật), ai hoàn thành nhanh nhất đứng đầu.',
+        'Hướng dẫn chỉ ghi nhận lần hoàn thành đầu tiên, không tặng Xu; các lần sau là luyện tập lại và ẩn bảng công cụ luyện.',
+        'Logic game tách khỏi FPS người chơi và vẫn chạy ổn định khi chuyển sang tab khác.',
       ],
     },
     {
-      badge: 'TRUY NÃ ONLINE',
+      badge: 'LEO THÁP & THÀNH TỰU',
       badgeColor: 'rose',
-      title: 'Hệ Thống Truy Nã (Bounty) Online PvP',
+      title: 'Cân Bằng Vé Tháp • Nút Bỏ Qua • 7 Thành Tựu Mới',
       items: [
-        'Người chơi đạt chuỗi thắng Online ≥3 trận tự động bị treo thưởng Truy Nã.',
-        'Bạn có thể dùng Xu để treo thêm tiền thưởng lên người chơi khác trong Bảng Truy Nã (tại Sảnh Online / BXH).',
-        'Hạ gục mục tiêu đang bị truy nã trong trận Online để hốt trọn toàn bộ tiền thưởng!',
+        'Cân bằng vé quay rơi từ 10 tầng Tháp theo độ khó: Dễ 6 · Thường 12 · Khó 18 · Cao Thủ 24 vé (thay vì 55 vé cố định).',
+        'Kho phụ kiện ngẫu nhiên khi Leo Tháp tự động lấy toàn bộ phụ kiện hiện có (không khóa 18 món cứng).',
+        'Thêm nút "Bỏ qua (Không chọn phụ kiện)" và 7 Thành Tựu Leo Tháp mới (có thành tựu Tay Không Lên Đỉnh).',
+      ],
+    },
+    {
+      badge: 'PHỤ KIỆN & ĐỘT PHÁ',
+      badgeColor: 'emerald',
+      title: 'Đột Phá Phụ Kiện Lv.10 & Cân Bằng Chỉ Số',
+      items: [
+        'Đột phá Lv.10: chọn 1 trong 2 nhánh hiệu ứng riêng bằng Mảnh Rèn (rơi từ Boss Co-op: +2/người và Boss Tháp tầng 5 & 10: 1–4 mảnh tùy độ khó).',
+        'Đổi chỉ số Giáp sang cộng thẳng giúp Giáp Titan hiệu quả rõ rệt hơn; mở giới hạn Đai Phá Thế lên đủ Lv.10.',
+        'Bùa Hộ Mệnh tăng máu hồi sinh từ 25% → 40% theo cấp; mặt yếu phụ kiện tăng nhẹ theo cấp để cân bằng.',
+      ],
+    },
+    {
+      badge: 'CÂN BẰNG & HỆ THỐNG',
+      badgeColor: 'sky',
+      title: 'Burst • Boss Co-op • Nâng Cấp • Bảng Admin',
+      items: [
+        'Burst: sau khi dùng phải chờ hồi 5 giây và sát thương Burst không còn tính vào thanh cộng Nộ.',
+        'Boss Co-op: tăng tổng thưởng lên 12.000 Xu (chia đều cho đội) kèm Mảnh Rèn.',
+        'Giá nâng cấp tướng x3 cho tất cả nhân vật.',
+        'Nâng cấp Admin: quản lý Mảnh Rèn, reset đột phá, reset lượt Leo Tháp ngày và kiểm duyệt BXH Thử Thách Tuần.',
       ],
     },
   ],

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { getRankThresholds, type RankThresholdsConfig, type RankTierId } from '../src/game/ranks';
-import type { SeasonConfig, SeasonHistoryEntry, SeasonPublicState, SeasonRewardTier } from '../src/game/types';
+import type { SeasonConfig, SeasonHistoryEntry, SeasonPodiumReward, SeasonPublicState, SeasonRewardTier } from '../src/game/types';
 import type { DbUser } from './db';
 
 const SEASON_FILE = 'season.json';
@@ -14,6 +14,12 @@ export const DEFAULT_SEASON_REWARDS: SeasonRewardTier[] = [
   { rankId: 'bach_kim', label: 'Bạch Kim', minPoints: 1200, coins: 1200, skinTickets: 3 },
   { rankId: 'kim_cuong', label: 'Kim Cương', minPoints: 1800, coins: 2000, skinTickets: 5 },
   { rankId: 'huyen_thoai', label: 'Huyền Thoại', minPoints: 2600, coins: 3500, skinTickets: 10 },
+];
+
+export const DEFAULT_PODIUM_REWARDS: [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward] = [
+  { coins: 5000, skinTickets: 15 },
+  { coins: 3000, skinTickets: 10 },
+  { coins: 1500, skinTickets: 5 },
 ];
 
 interface StoredSeasonData {
@@ -40,6 +46,11 @@ function createDefaultConfig(now = Date.now()): SeasonConfig {
     baseResetPoints: 100,
     autoReset: true,
     rewards: DEFAULT_SEASON_REWARDS.map((r) => ({ ...r })),
+    podiumRewards: DEFAULT_PODIUM_REWARDS.map((p) => ({ ...p })) as [
+      SeasonPodiumReward,
+      SeasonPodiumReward,
+      SeasonPodiumReward,
+    ],
   };
 }
 
@@ -87,6 +98,31 @@ function sanitizeRewards(raw: unknown): SeasonRewardTier[] {
   return overlayLiveThresholds(Array.from(byId.values()));
 }
 
+function sanitizePodiumRewards(
+  raw: unknown
+): [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward] {
+  const out = DEFAULT_PODIUM_REWARDS.map((p) => ({ ...p })) as [
+    SeasonPodiumReward,
+    SeasonPodiumReward,
+    SeasonPodiumReward,
+  ];
+  if (!Array.isArray(raw)) return out;
+  for (let i = 0; i < 3; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const rawCoins = Number(obj.coins);
+    const rawTickets = Number(obj.skinTickets);
+    if (Number.isFinite(rawCoins)) {
+      out[i].coins = Math.max(0, Math.min(500000, Math.floor(rawCoins)));
+    }
+    if (Number.isFinite(rawTickets)) {
+      out[i].skinTickets = Math.max(0, Math.min(999, Math.floor(rawTickets)));
+    }
+  }
+  return out;
+}
+
 function ensureLoaded(): StoredSeasonData {
   if (state) return state;
   const target = getSeasonPath();
@@ -114,6 +150,7 @@ function ensureLoaded(): StoredSeasonData {
             baseResetPoints: Math.max(0, Math.min(2000, Math.floor(Number(c.baseResetPoints ?? 100) || 100))),
             autoReset: c.autoReset !== undefined ? Boolean(c.autoReset) : true,
             rewards: sanitizeRewards(c.rewards),
+            podiumRewards: sanitizePodiumRewards(c.podiumRewards),
           },
           history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [],
         };
@@ -149,6 +186,7 @@ export function getSeasonState(): SeasonPublicState {
   return {
     ...s.config,
     rewards: overlayLiveThresholds(s.config.rewards),
+    podiumRewards: sanitizePodiumRewards(s.config.podiumRewards),
     history: s.history.map((h) => ({ ...h, topPlayers: h.topPlayers.map((p) => ({ ...p })) })),
   };
 }
@@ -186,6 +224,9 @@ export function updateSeasonConfig(patch: Partial<SeasonConfig>): SeasonPublicSt
   }
   if (patch.rewards !== undefined) {
     c.rewards = sanitizeRewards(patch.rewards);
+  }
+  if (patch.podiumRewards !== undefined) {
+    c.podiumRewards = sanitizePodiumRewards(patch.podiumRewards);
   }
   if (patch.seasonNumber !== undefined && Number.isFinite(Number(patch.seasonNumber))) {
     c.seasonNumber = Math.max(1, Math.floor(Number(patch.seasonNumber)));
@@ -238,8 +279,9 @@ export function executeSeasonReset(
     const tier = resolveRewardTierForPoints(oldRp, liveRewards);
 
     // Extra podium bonus & exclusive title for Top 1, Top 2, Top 3
-    const podiumBonusCoins = i === 0 ? 5000 : i === 1 ? 3000 : i === 2 ? 1500 : 0;
-    const podiumBonusTickets = i === 0 ? 15 : i === 1 ? 10 : i === 2 ? 5 : 0;
+    const livePodium = sanitizePodiumRewards(prev.podiumRewards);
+    const podiumBonusCoins = i < 3 ? livePodium[i].coins : 0;
+    const podiumBonusTickets = i < 3 ? livePodium[i].skinTickets : 0;
     const podiumTitle =
       i === 0 ? 'title_season_top1' : i === 1 ? 'title_season_top2' : i === 2 ? 'title_season_top3' : null;
 

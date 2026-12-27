@@ -3,11 +3,11 @@ import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target, 
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS, PRACTICE_MAP } from '../game/maps';
 import { RAID_BOSS_DEF, RAID_BOSS_ID, RAID_BOSS_SKILL_LIST } from '../game/raidBoss';
-import { ACCESSORIES } from '../game/shopData';
+import { ACCESSORIES, resolveAccessorySynergy } from '../game/shopData';
 import { formatSkinBuffSummary, getSkinById } from '../game/skins';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
-import type { TowerBattleResumeSnapshot } from '../game/tower';
+import { TOWER_ENTRY_FEE_COINS, type TowerBattleResumeSnapshot } from '../game/tower';
 import { BotAntiFarmState, BotDifficulty, GameMode, GameSettings, MatchConfig, WeatherType } from '../game/types';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 
@@ -23,6 +23,8 @@ interface PlaySetupProps {
   settings: GameSettings;
   bossAttemptsLeft?: number;
   bossAttemptsLimit?: number;
+  towerAttemptsLeft?: number;
+  towerAttemptsLimit?: number;
   favoriteCharacters?: string[];
   botAntiFarm?: BotAntiFarmState;
   onToggleFavorite?: (charId: string) => void;
@@ -46,6 +48,8 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   settings,
   bossAttemptsLeft = 3,
   bossAttemptsLimit = 3,
+  towerAttemptsLeft = 2,
+  towerAttemptsLimit = 2,
   favoriteCharacters = [],
   botAntiFarm,
   onToggleFavorite,
@@ -241,7 +245,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           {onStartTower && (
             <button
               type="button"
+              disabled={towerAttemptsLeft <= 0}
               onClick={() => {
+                if (towerAttemptsLeft <= 0) return;
                 soundEngine.playSfx('click');
                 const chosen =
                   p1Id === 'random'
@@ -249,19 +255,36 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     : p1Id;
                 onStartTower(chosen);
               }}
-              className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-gradient-to-r from-amber-600/25 via-emerald-600/20 to-cyan-600/25 hover:from-amber-500/35 hover:to-cyan-500/35 border border-amber-500/45 text-amber-200 transition-all active:scale-[0.99]"
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border transition-all ${
+                towerAttemptsLeft <= 0
+                  ? 'bg-slate-900/70 border-rose-500/40 text-rose-300 opacity-75 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-amber-600/25 via-emerald-600/20 to-cyan-600/25 hover:from-amber-500/35 hover:to-cyan-500/35 border-amber-500/45 text-amber-200 active:scale-[0.99]'
+              }`}
             >
               <div className="flex items-center gap-2 min-w-0">
-                <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+                <ShieldAlert className={`w-4 h-4 shrink-0 ${towerAttemptsLeft <= 0 ? 'text-rose-400' : 'text-amber-400'}`} />
                 <div className="text-left min-w-0">
-                  <div className="font-display text-sm font-bold uppercase tracking-wide text-amber-200 leading-tight">
+                  <div className={`font-display text-sm font-bold uppercase tracking-wide leading-tight ${towerAttemptsLeft <= 0 ? 'text-rose-300' : 'text-amber-200'}`}>
                     Leo Tháp 10 Tầng
                   </div>
                 </div>
               </div>
-              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 shrink-0">
-                2000 Xu · Vào Tháp
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className={`text-[10px] font-mono-num font-bold px-2 py-0.5 rounded border ${
+                    towerAttemptsLeft > 0
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                  }`}
+                >
+                  {towerAttemptsLeft}/{towerAttemptsLimit} lượt
+                </span>
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                  {towerAttemptsLeft > 0
+                    ? `${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu · Vào Tháp`
+                    : 'Hết lượt'}
+                </span>
+              </div>
             </button>
           )}
 
@@ -682,6 +705,15 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   );
                 })}
               </div>
+              {(() => {
+                const syn = resolveAccessorySynergy(p1Acc);
+                if (!syn) return null;
+                return (
+                  <div className="px-2 py-1 rounded bg-fuchsia-500/15 border border-fuchsia-400/50 text-[10px] text-fuchsia-200 font-semibold leading-tight">
+                    Cặp Tuyệt Thế: <span className="text-fuchsia-100 font-bold">{syn.label}</span> ({syn.detail})
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -775,6 +807,15 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   );
                 })}
               </div>
+              {(() => {
+                const syn = resolveAccessorySynergy(p2Acc);
+                if (!syn) return null;
+                return (
+                  <div className="px-2 py-1 rounded bg-fuchsia-500/15 border border-fuchsia-400/50 text-[10px] text-fuchsia-200 font-semibold leading-tight">
+                    Cặp Tuyệt Thế: <span className="text-fuchsia-100 font-bold">{syn.label}</span> ({syn.detail})
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

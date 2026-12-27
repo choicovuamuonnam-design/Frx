@@ -217,6 +217,7 @@ export function stripFighterForStateDelta(nf: NetFighterState): NetFighterState 
   if (nf.aceBreathTimer) out.aceBreathTimer = nf.aceBreathTimer;
   if (nf.burstUsedThisRound) out.burstUsedThisRound = true;
   if (nf.burstFxTimer) out.burstFxTimer = nf.burstFxTimer;
+  if (nf.burstCooldown) out.burstCooldown = nf.burstCooldown;
   if (nf.jbSlashTimer) out.jbSlashTimer = nf.jbSlashTimer;
   if (nf.jbSlamTimer) out.jbSlamTimer = nf.jbSlamTimer;
   if (nf.jbVineTimer) {
@@ -226,6 +227,42 @@ export function stripFighterForStateDelta(nf: NetFighterState): NetFighterState 
   }
   if (nf.jbTreeTimer) out.jbTreeTimer = nf.jbTreeTimer;
   if (nf.jbCounterTimer) out.jbCounterTimer = nf.jbCounterTimer;
+  if (nf.spiderWebTrapTimer) out.spiderWebTrapTimer = nf.spiderWebTrapTimer;
+  if (nf.spiderWallPinTimer) out.spiderWallPinTimer = nf.spiderWallPinTimer;
+  if (nf.spiderSwingTimer) {
+    out.spiderSwingTimer = nf.spiderSwingTimer;
+    out.spiderSwingAnchorX = nf.spiderSwingAnchorX;
+    out.spiderSwingAnchorY = nf.spiderSwingAnchorY;
+  }
+  if (nf.spiderBarrageTimer) out.spiderBarrageTimer = nf.spiderBarrageTimer;
+  if (nf.spiderBuffTimer) out.spiderBuffTimer = nf.spiderBuffTimer;
+  if (nf.spiderMaxTimer) out.spiderMaxTimer = nf.spiderMaxTimer;
+  if (nf.gravC1Phase) {
+    out.gravC1Phase = nf.gravC1Phase;
+    if (nf.gravC1Charge) out.gravC1Charge = nf.gravC1Charge;
+  }
+  if (nf.gravDistortTimer) out.gravDistortTimer = nf.gravDistortTimer;
+  if (nf.gravC2Active) {
+    out.gravC2Active = true;
+    if (nf.gravC2HoldTime) out.gravC2HoldTime = nf.gravC2HoldTime;
+  }
+  if (nf.gravC3BeamTimer) out.gravC3BeamTimer = nf.gravC3BeamTimer;
+  if (nf.monvePoisonScreenTimer) out.monvePoisonScreenTimer = nf.monvePoisonScreenTimer;
+  if (nf.monveCloudTimer) out.monveCloudTimer = nf.monveCloudTimer;
+  if (nf.monveDevouredByIdx !== undefined && nf.monveDevouredByIdx >= 0) {
+    out.monveDevouredByIdx = nf.monveDevouredByIdx;
+  }
+  if (nf.monveDevourTimer) out.monveDevourTimer = nf.monveDevourTimer;
+  if (nf.monveBurrowTimer) out.monveBurrowTimer = nf.monveBurrowTimer;
+  if (nf.eniShield) out.eniShield = nf.eniShield;
+  if (nf.eniGrabTimer) out.eniGrabTimer = nf.eniGrabTimer;
+  if (nf.eniClawTimer) out.eniClawTimer = nf.eniClawTimer;
+  if (nf.eniBurstLockTimer) out.eniBurstLockTimer = nf.eniBurstLockTimer;
+  if (nf.eniLeechOrbsTimer) out.eniLeechOrbsTimer = nf.eniLeechOrbsTimer;
+  if (nf.nohnFearTimer) out.nohnFearTimer = nf.nohnFearTimer;
+  if (nf.nohnDomainTimer) out.nohnDomainTimer = nf.nohnDomainTimer;
+  if (nf.nohnShadowArmyCount) out.nohnShadowArmyCount = nf.nohnShadowArmyCount;
+  if (nf.nohnMutilateTimer) out.nohnMutilateTimer = nf.nohnMutilateTimer;
   if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
   if (nf.activeBeam) out.activeBeam = nf.activeBeam;
   if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;

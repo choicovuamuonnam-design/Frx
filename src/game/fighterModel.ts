@@ -318,9 +318,17 @@ export interface FighterEntity {
   aceBreathTicks: number;
   aceBreathCastId: number;
 
-  // Combo-Escape Burst (50% Rage, once per round when hit in 5+ hit combo)
+  // Combo-Escape Burst (50% Rage, 5s cooldown after use)
   burstUsedThisRound: boolean;
   burstFxTimer: number;
+  burstCooldown: number;
+
+  // Accessory Special Effects (Bùa Hộ Mệnh / Đai Phá Thế)
+  reviveChargesPerRound: number;
+  reviveChargesLeft: number;
+  reviveHpRatio: number;
+  burstCostMult: number;
+  burstDmgMult: number;
 
   // Jungle Boy State
   jbSlashTimer: number; // C1: dashing cross-slash visual
@@ -338,6 +346,77 @@ export interface FighterEntity {
   jbCounterTimer: number; // Rage C3: counter stance window
   jbBleedTimer: number; // DoT applied on target after JB C2
   jbBleedDps: number;
+
+  // Spider-Man State
+  spiderWebTrapTimer: number; // Target wrapped in web cocoon (stun + root)
+  spiderWallPinTimer: number; // Target pinned to wall by C3 barrage webs
+  spiderSwingTimer: number; // C2 web swing line active timer
+  spiderSwingAnchorX: number;
+  spiderSwingAnchorY: number;
+  spiderBarrageTimer: number; // C3 barrage visual
+  spiderBuffTimer: number; // Rage C1 4s buff (14 HP/s, +speed, +dmg)
+  spiderMaxTimer: number; // Rage C3 Maximum Spider multi-dash
+  spiderMaxStep: number;
+  spiderMaxTargetIdx: number;
+  spiderMaxCastId: number;
+
+  // Graviton Rework State (C1 palm singularity, C2 overhead debris orb, C3 sky beam & asteroid)
+  gravC1Phase: 0 | 1 | 2; // 0=idle, 1=holding/charging (0..1s), 2=pull+stun singularity (0.5s) before detonation
+  gravC1Charge: number; // 0..1s charge accumulated before release/detonation
+  gravC1Timer: number; // countdown timer during phase 2 (0.5s -> 0)
+  gravC1CastId: number;
+  gravC1PullHitDone: boolean;
+  gravDistortTimer: number; // screen-space spacetime distortion effect shown on both sides
+  gravDistortMax: number; // max duration for smooth fade
+  gravC2Active: boolean; // true while holding overhead gravity orb
+  gravC2HoldTime: number; // total elapsed hold time (indefinite, decays after ~3.5s)
+  gravC2FireTimer: number; // countdown to next debris launch
+  gravC2CastId: number;
+  gravC3BeamTimer: number; // visual vertical gravity beam shot into sky
+
+  // Monve (Purple Venom Serpent) State
+  monvePoisonScreenTimer: number; // 1.5..2.0s non-stacking dark purple wobble screen on victim
+  monveCloudTimer: number; // C2 moving poison cloud attached to Monve
+  monveCloudTick: number;
+  monveDevouredByIdx: number; // -1 if free; index of Monve who swallowed this fighter
+  monveDevourTimer: number; // remaining swallowed time (max 1.0s)
+  monveDevourTargetIdx: number; // -1 if not holding a target
+  monveBurrowTimer: number; // C3 ground: underground teleport phase
+  monveBurrowTargetX: number;
+  monveBurrowCastId: number;
+  monveVolleyRemaining: number; // C1 rapid-fire poison orbs
+  monveVolleyTimer: number;
+  monveVolleyCastId: number;
+  monveVolleyMissedCount: number;
+
+  // Eniugnstra (Crimson Blood Beast) State
+  eniShield: number; // Passive overheal shield, capped at 10% maxHp
+  eniGrabTimer: number; // C1 neck-grab + bat barrage sequence
+  eniGrabTargetIdx: number; // -1 if none
+  eniGrabTick: number;
+  eniGrabCastId: number;
+  eniClawTimer: number; // C2 6 beast-claw slashes sequence
+  eniClawRemaining: number;
+  eniClawAimGround: boolean;
+  eniClawCastId: number;
+  eniBurstLockTimer: number; // C3 disables burst for 2s
+  eniLeechOrbsTimer: number; // C3 5 crimson orbs orbiting hit victim
+  eniLeechOrbsTick: number;
+  eniLeechOrbsOwnerIdx: number;
+  eniLeechOrbsCastId: number;
+
+  // Nohnmacguns (Shadow Sovereign Assassin) State
+  nohnFearTimer: number; // Sát khí: reduces all stats by 50%
+  nohnStealthCritReady: boolean; // Next attack breaking stealth is guaranteed crit
+  nohnMutilateTimer: number; // C3 auto-aim rapid critical dagger flurry
+  nohnMutilateTick: number;
+  nohnMutilateRemaining: number;
+  nohnMutilateTargetIdx: number;
+  nohnMutilateCastId: number;
+  nohnDomainTimer: number; // Rage C2: +50% power for all active shadow soldiers
+  nohnShadowArmyCount: number; // Stored shadow count (synced to online clients)
+  nohnShadowArmy: { hp: number; damage: number; color: string; charId: string }[]; // Stored extracted shadows (30% power)
+  nohnLastKilledSoul: { hp: number; damage: number; color: string; charId: string } | null;
 
   // Match Stats
   roundsWon: number;

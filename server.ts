@@ -23,6 +23,7 @@ import {
   updateSocketPing,
 } from './server/social';
 import { BOSS_DAILY_LIMIT, canFightBossToday, consumeBossAttempt } from './src/game/bossDaily';
+import { TOWER_DAILY_LIMIT, canClimbTowerToday, consumeTowerAttempt } from './src/game/towerDaily';
 import { CHARACTERS } from './src/game/characters';
 import { GameEngine } from './src/game/engine';
 import { MAPS } from './src/game/maps';
@@ -763,6 +764,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           raidNoDeaths: winTeam === 0 && raidNoDeaths,
           coinsAwarded: shareRow ? shareRow.coinsAwarded : 0,
           ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0,
+          forgeShardsAwarded: winTeam === 0 ? RAID_BALANCE.REWARDS.COOP_SHARDS_PER_PLAYER : 0,
           damageDealt: Number(result.p1Stats?.damageDealt ?? 0),
           blocksLanded: Number(result.p1Stats?.blocksLanded ?? 0),
         });
@@ -772,7 +774,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
       const currentFloor = Math.max(1, Math.min(TOWER_TOTAL_FLOORS, Math.floor(room.rules.towerFloor || 1)));
       const towerDiff: TowerDifficulty = room.rules.towerDifficulty || 'normal';
       const cleared = winTeam === 0;
-      const floorReward = cleared ? getTowerFloorReward(currentFloor, towerDiff) : { coins: 0, skinTickets: 0, rankPoints: 0 };
+      const floorReward = cleared ? getTowerFloorReward(currentFloor, towerDiff) : { coins: 0, skinTickets: 0, forgeShards: 0, rankPoints: 0 };
 
       teamRed.forEach((pl) => {
         const authedUser = (pl.userId ? getUserById(pl.userId) : null) || getAuthenticatedUserBySocketId(pl.socketId);
@@ -788,6 +790,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           queueMode: 'unranked',
           coinsAwarded: cleared ? floorReward.coins : 0,
           ticketsAwarded: cleared ? floorReward.skinTickets : 0,
+          forgeShardsAwarded: cleared ? floorReward.forgeShards : 0,
           damageDealt: Number(result.p1Stats?.damageDealt ?? 0),
           blocksLanded: Number(result.p1Stats?.blocksLanded ?? 0),
         });
@@ -806,7 +809,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           room.rules.mapId = rollRandomTowerMapId();
           io.to(room.code).emit('social:notice', {
             type: 'success',
-            text: `CHINH PHỤC THÁP 10/10! Đội nhận +${floorReward.coins.toLocaleString()} Xu, +${floorReward.skinTickets} Vé, +${floorReward.rankPoints} RP. Tháp đã đặt lại về Tầng 1!`,
+            text: `CHINH PHỤC THÁP 10/10! Đội nhận +${floorReward.coins.toLocaleString()} Xu, +${floorReward.skinTickets} Vé${floorReward.forgeShards > 0 ? `, +${floorReward.forgeShards} Mảnh Rèn` : ''}, +${floorReward.rankPoints} RP. Tháp đã đặt lại về Tầng 1!`,
           });
         } else {
           const nextFloor = currentFloor + 1;
@@ -823,7 +826,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           room.rules.mapId = rollRandomTowerMapId();
           io.to(room.code).emit('social:notice', {
             type: 'success',
-            text: `Vượt Tầng ${currentFloor}/${TOWER_TOTAL_FLOORS}! +${floorReward.coins.toLocaleString()} Xu${floorReward.skinTickets > 0 ? `, +${floorReward.skinTickets} Vé` : ''}, +${floorReward.rankPoints} RP. Tiếp theo: Tầng ${nextFloor}${isTowerBossFloor(nextFloor) ? ' (BOSS!)' : ''} (Miễn phí, giữ nguyên Nộ)!`,
+            text: `Vượt Tầng ${currentFloor}/${TOWER_TOTAL_FLOORS}! +${floorReward.coins.toLocaleString()} Xu${floorReward.skinTickets > 0 ? `, +${floorReward.skinTickets} Vé` : ''}${floorReward.forgeShards > 0 ? `, +${floorReward.forgeShards} Mảnh Rèn` : ''}, +${floorReward.rankPoints} RP. Tiếp theo: Tầng ${nextFloor}${isTowerBossFloor(nextFloor) ? ' (BOSS!)' : ''} (Miễn phí, giữ nguyên Nộ)!`,
           });
         }
       } else {
@@ -941,6 +944,9 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
       victoryEffectId: p.victoryEffectId || null,
       accessories: p.accessories,
       accessoryLevels: p.accessoryLevels,
+      accessoryBreakthroughs: dbUser?.accessoryBreakthroughs
+        ? { ...dbUser.accessoryBreakthroughs }
+        : undefined,
       damageBoostActive: Number(dbUser?.activeBoosts?.damageUntil || 0) > boostCheckNow,
       regenBoostActive: Number(dbUser?.activeBoosts?.regenUntil || 0) > boostCheckNow,
     };
@@ -1187,6 +1193,12 @@ function validateMatchReady(room: RoomInternal): { ok: boolean; error?: string }
       }
       if (curFloor === 1 && !room.towerEntryPaid) {
         const u = (p.userId ? getUserById(p.userId) : null) || getAuthenticatedUserBySocketId(p.socketId);
+        if (u && !canClimbTowerToday(u.towerDaily)) {
+          return {
+            ok: false,
+            error: `${p.name} đã hết lượt Leo Tháp hôm nay (${TOWER_DAILY_LIMIT}/${TOWER_DAILY_LIMIT})!`,
+          };
+        }
         if (u && (u.coins || 0) < TOWER_ENTRY_FEE_COINS) {
           return {
             ok: false,
@@ -1430,6 +1442,16 @@ async function startServer() {
           return;
         }
       }
+      if (rules.variant === 'tower') {
+        const hostUser = getAuthenticatedUserBySocketId(socket.id);
+        if (hostUser && !canClimbTowerToday(hostUser.towerDaily)) {
+          ack?.({
+            ok: false,
+            error: `Bạn đã hết ${TOWER_DAILY_LIMIT}/${TOWER_DAILY_LIMIT} lượt Leo Tháp hôm nay! Hãy quay lại vào ngày mai.`,
+          });
+          return;
+        }
+      }
       const maxPlayers = Math.max(rules.teamSize * 2, sanitizeMaxPlayers(p.maxPlayers, Math.max(6, rules.teamSize * 2)));
       const roomName = sanitizeName(p.roomName, `Phòng của ${hostName}`, 28);
       const now = Date.now();
@@ -1608,6 +1630,19 @@ async function startServer() {
         ack?.({
           ok: false,
           error: `Bạn đã hết ${BOSS_DAILY_LIMIT}/${BOSS_DAILY_LIMIT} lượt đánh Boss hôm nay! Không thể vào phòng Raid Boss.`,
+        });
+        return;
+      }
+      if (
+        room.rules.variant === 'tower' &&
+        (room.rules.towerFloor || 1) === 1 &&
+        !room.towerEntryPaid &&
+        authed &&
+        !canClimbTowerToday(authed.towerDaily)
+      ) {
+        ack?.({
+          ok: false,
+          error: `Bạn đã hết ${TOWER_DAILY_LIMIT}/${TOWER_DAILY_LIMIT} lượt Leo Tháp hôm nay! Không thể vào phòng Leo Tháp.`,
         });
         return;
       }
@@ -1837,6 +1872,23 @@ async function startServer() {
           return;
         }
       }
+      if (
+        room.rules.variant === 'tower' &&
+        targetTeam === 0 &&
+        (room.rules.towerFloor || 1) === 1 &&
+        !room.towerEntryPaid
+      ) {
+        const targetUser =
+          (player.userId ? getUserById(player.userId) : null) ||
+          getAuthenticatedUserBySocketId(player.socketId);
+        if (targetUser && !canClimbTowerToday(targetUser.towerDaily)) {
+          ack?.({
+            ok: false,
+            error: `Bạn đã hết ${TOWER_DAILY_LIMIT}/${TOWER_DAILY_LIMIT} lượt Leo Tháp hôm nay!`,
+          });
+          return;
+        }
+      }
 
       if (targetTeam !== 'spectator' && hasDuplicateRoomName(room, player.name, player.id)) {
         ack?.({
@@ -2053,6 +2105,36 @@ async function startServer() {
       io.to(room.code).emit('room:chat', msg);
     });
 
+    // 6e. In-Match Emote (emoji) & Quick Chat broadcast
+    socket.on('room:emote', (payload: unknown) => {
+      if (!checkRateLimit(socket.id, 'room_emote', 6, 4000)) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room) return;
+      const player = findPlayerInRoom(room, membership.memberId);
+      if (!player) return;
+
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const kind = p.kind === 'emoji' ? 'emoji' : p.kind === 'text' ? 'text' : null;
+      if (!kind) return;
+      const rawValue = typeof p.value === 'string' ? p.value : '';
+      const maxLen = kind === 'emoji' ? 12 : 48;
+      const value = rawValue.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, maxLen);
+      if (!value) return;
+
+      touchRoom(room);
+      io.to(room.code).emit('room:emote', {
+        id: crypto.randomUUID().slice(0, 8),
+        senderId: player.id,
+        senderName: player.name,
+        senderTeam: player.team,
+        kind,
+        value,
+        timestamp: Date.now(),
+      });
+    });
+
     // 7. Host starts 3-second countdown
     socket.on('room:start', (_payload: unknown, ack?: (res: unknown) => void) => {
       if (!checkRateLimit(socket.id, 'room_write', 6, 10000)) return;
@@ -2111,7 +2193,11 @@ async function startServer() {
                 const u = (rp.userId ? getUserById(rp.userId) : null) || getAuthenticatedUserBySocketId(rp.socketId);
                 if (u) {
                   const res = chargeTowerEntryFee(u, TOWER_ENTRY_FEE_COINS);
+                  u.towerDaily = consumeTowerAttempt(u.towerDaily);
                   if (res.ok) {
+                    emitCloudProfileToUser(u.id);
+                    chargedAny = true;
+                  } else {
                     emitCloudProfileToUser(u.id);
                     chargedAny = true;
                   }

@@ -96,7 +96,17 @@ export interface Projectile {
     | 'goku_kameha'
     | 'goku_platform'
     | 'ryu_granite_beam'
-    | 'hakari_steel_ball';
+    | 'hakari_steel_ball'
+    | 'spider_web_shot'
+    | 'spider_barrage_web'
+    | 'grav_debris'
+    | 'monve_venom_ball'
+    | 'monve_serpent_head'
+    | 'eni_bat'
+    | 'eni_claw_slash'
+    | 'eni_blood_leech'
+    | 'eni_shadow_orb'
+    | 'eni_homing_leech';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -134,6 +144,10 @@ export interface Projectile {
   traveledDist?: number;
   maxDistance?: number;
   closeKnockbackDist?: number;
+  isVenomC12?: boolean;
+  aimGround?: boolean;
+  splitDepth?: number;
+  targetIdx?: number;
 }
 
 export interface GroundZone {
@@ -158,7 +172,11 @@ export interface GroundZone {
     | 'hana_heal_aura'
     | 'lightning_bolt_strike'
     | 'uraume_frost_mist'
-    | 'boss_blessing_orb';
+    | 'boss_blessing_orb'
+    | 'grav_asteroid_warn'
+    | 'grav_crater'
+    | 'monve_poison_pool'
+    | 'eni_claw_mark';
   x: number;
   y: number;
   radius: number;
@@ -179,6 +197,10 @@ export interface GroundZone {
   healPerSec?: number;
   healTextAccum?: number;
   hitMinionIds?: string[];
+  isVenomC12?: boolean;
+  aimGround?: boolean;
+  targetIdx?: number;
+  wallSide?: -1 | 0 | 1;
 }
 
 export interface BloodStain {

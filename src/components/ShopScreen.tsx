@@ -35,10 +35,14 @@ import { NameplateArt } from './NameplateCard';
 import { ProfileFrameOverlay } from './ProfileFrameOverlay';
 import {
   ACCESSORIES,
+  ACCESSORY_BREAKTHROUGH_COST_SHARDS,
+  ACCESSORY_BREAKTHROUGH_SWITCH_COST_SHARDS,
   DEFAULT_ACCESSORY_SLOTS,
   formatAccessoryBonuses,
+  getAccessoryBreakthroughBranches,
   getAccessorySlotUpgradeCost,
   getAccessoryUpgradeCost,
+  getAccessoryWeaknessScale,
   getCharacterLevelScale,
   getCharacterUpgradeCost,
   getCharacterUpgradeMissionProgress,
@@ -54,6 +58,7 @@ import {
   CHARACTER_SKINS,
   formatSkinBuffLabel,
   formatSkinBuffSummary,
+  getBestSkinForCharacter,
   getDuplicateRefundCoins,
   getGachaCoinCost,
   getResolvedSkinBuffs,
@@ -82,6 +87,8 @@ interface ShopScreenProps {
   characterUpgradeProgress: Record<string, CharacterUpgradeProgress>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, 'a' | 'b'>;
+  forgeShards?: number;
   accessorySlots?: number;
   equippedP1: string[];
   equippedP2: string[];
@@ -102,6 +109,7 @@ interface ShopScreenProps {
   onUpgradeCharacter: (charId: string) => void;
   onBuyAccessory: (accId: string, price: number) => void;
   onUpgradeAccessory: (accId: string) => void;
+  onBreakthroughAccessory?: (accId: string, branchId: 'a' | 'b') => Promise<{ ok: boolean; error?: string }> | void;
   onUpgradeAccessorySlots?: () => void;
   onToggleEquipAccessory: (player: 0 | 1, accId: string) => void;
   onBuyCosmetic?: (cosmeticId: string) => void;
@@ -117,6 +125,7 @@ interface ShopScreenProps {
     results?: { skin: CharacterSkinDef; isNew: boolean; duplicateCoins: number }[];
   }>;
   onEquipSkin: (charId: string, skinId: string | null) => void;
+  onEquipBestSkins?: (charId?: string) => { changedCount: number; totalEquipped: number };
   dailyShop?: DailyShopState | null;
   activeBoosts?: ActiveBoostsState;
   onBuyDailyShopItem?: (itemId: DailyShopItemId) => Promise<{ ok: boolean; error?: string; message?: string }>;
@@ -187,6 +196,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   characterUpgradeProgress,
   unlockedAccessories,
   accessoryLevels,
+  accessoryBreakthroughs = {},
+  forgeShards = 0,
   accessorySlots = DEFAULT_ACCESSORY_SLOTS,
   equippedP1,
   equippedP2,
@@ -207,12 +218,14 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   onUpgradeCharacter,
   onBuyAccessory,
   onUpgradeAccessory,
+  onBreakthroughAccessory,
   onUpgradeAccessorySlots,
   onToggleEquipAccessory,
   onBuyCosmetic,
   onEquipCosmetic,
   onRollSkinGacha,
   onEquipSkin,
+  onEquipBestSkins,
   dailyShop,
   activeBoosts,
   onBuyDailyShopItem,
@@ -224,6 +237,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   const [equipTarget, setEquipTarget] = useState<0 | 1>(0);
   const [skinOwnedOnly, setSkinOwnedOnly] = useState(false);
   const [selectedSkinCharId, setSelectedSkinCharId] = useState<string | null>(null);
+  const [equipBestNotice, setEquipBestNotice] = useState<string | null>(null);
+  const [btNotice, setBtNotice] = useState<string | null>(null);
   const [gachaCurrency, setGachaCurrency] = useState<'tickets' | 'coins'>(() =>
     skinTickets > 0 ? 'tickets' : 'coins'
   );
@@ -999,8 +1014,20 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               <div>
                 Mỗi đấu sĩ hiện mang tối đa{' '}
                 <span className="font-bold text-white">{accessorySlots}/{MAX_ACCESSORY_SLOTS} phụ kiện</span>. Nâng cấp tối đa{' '}
-                <span className="font-bold text-amber-400">Lv.{MAX_ACCESSORY_LEVEL}</span>.
+                <span className="font-bold text-amber-400">Lv.{MAX_ACCESSORY_LEVEL}</span> · Đột phá tại Lv.{MAX_ACCESSORY_LEVEL} chọn 1/2 nhánh!
               </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-orange-500/15 border border-orange-500/40 text-orange-200 font-bold font-mono-num">
+                  <Flame className="w-3.5 h-3.5 text-orange-400" />
+                  Mảnh Rèn: {forgeShards.toLocaleString()}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Rơi từ Boss (Thường+) & Boss Tháp (T5 & T10) · Mở nhánh: {ACCESSORY_BREAKTHROUGH_COST_SHARDS} · Đổi nhánh: {ACCESSORY_BREAKTHROUGH_SWITCH_COST_SHARDS}
+                </span>
+              </div>
+              {btNotice && (
+                <div className="text-[11px] font-semibold text-amber-300">{btNotice}</div>
+              )}
               {(() => {
                 const slotCost = getAccessorySlotUpgradeCost(accessorySlots);
                 if (slotCost === null) {
@@ -1108,6 +1135,11 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                         {acc.weakness && (
                           <div className="px-2 py-1 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300">
                             <span className="font-bold">Mặt yếu:</span> {acc.weakness}
+                            {owned && level > 1 && (
+                              <span className="text-rose-200/80 font-mono-num">
+                                {' '}(x{getAccessoryWeaknessScale(level).toFixed(2)} ở Lv.{level})
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1133,9 +1165,65 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                       </button>
 
                       {isMaxLevel ? (
-                        <div className="w-full min-h-[40px] flex items-center justify-center rounded-lg text-xs font-semibold text-center bg-amber-500/15 border border-amber-500/40 text-amber-300">
-                          Tối Đa Lv.{MAX_ACCESSORY_LEVEL}
-                        </div>
+                        (() => {
+                          const branches = getAccessoryBreakthroughBranches(acc.id);
+                          const activeBranch = accessoryBreakthroughs[acc.id] || null;
+                          const btCost = activeBranch
+                            ? ACCESSORY_BREAKTHROUGH_SWITCH_COST_SHARDS
+                            : ACCESSORY_BREAKTHROUGH_COST_SHARDS;
+                          return (
+                            <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+                              <div className="flex items-center justify-between text-[11px] font-bold">
+                                <span className="text-amber-300 flex items-center gap-1">
+                                  <Sparkles className="w-3 h-3" />
+                                  Đột phá Lv.{MAX_ACCESSORY_LEVEL}
+                                </span>
+                                <span className="text-orange-300 font-mono-num">
+                                  {activeBranch ? `Đổi: ${btCost}` : `${btCost}`} Mảnh Rèn
+                                </span>
+                              </div>
+                              {branches && (
+                                <div className="grid grid-cols-1 gap-1.5">
+                                  {branches.map((br) => {
+                                    const isActive = activeBranch === br.id;
+                                    const canPay = !isActive && forgeShards >= btCost;
+                                    return (
+                                      <button
+                                        key={br.id}
+                                        type="button"
+                                        disabled={isActive || !canPay || !onBreakthroughAccessory}
+                                        onClick={async () => {
+                                          if (!onBreakthroughAccessory) return;
+                                          const res = await onBreakthroughAccessory(acc.id, br.id);
+                                          if (res && !res.ok && res.error) {
+                                            setBtNotice(res.error);
+                                          } else {
+                                            setBtNotice(`Đã đột phá ${acc.name} → ${br.name}!`);
+                                          }
+                                        }}
+                                        className={`w-full text-left rounded-lg px-2.5 py-2 border text-[11px] transition-all ${
+                                          isActive
+                                            ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100 cursor-default'
+                                            : canPay
+                                              ? 'bg-orange-500/10 hover:bg-orange-500/25 border-orange-500/40 text-orange-100 active:scale-[0.98]'
+                                              : 'bg-slate-900/70 border-slate-800 text-slate-500 cursor-not-allowed'
+                                        }`}
+                                      >
+                                        <div className="flex items-center justify-between gap-1 font-bold">
+                                          <span className="truncate">{br.name}</span>
+                                          <span className="shrink-0 text-[10px] uppercase">
+                                            {isActive ? 'Đang dùng' : br.tag}
+                                          </span>
+                                        </div>
+                                        <div className="text-[10px] opacity-90 mt-0.5">{br.description}</div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()
                       ) : (
                         <button
                           disabled={!canUpgrade}
@@ -1712,7 +1800,31 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
             <div className="text-xs text-slate-300">
               Bấm vào từng nhân vật để mở cửa sổ xem chi tiết model 4 Skin và trang bị (tối đa <strong>1 Skin / nhân vật</strong>).
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onEquipBestSkins && (
+                <button
+                  type="button"
+                  disabled={ownedSkins.length === 0}
+                  onClick={() => {
+                    soundEngine.playSfx('buy');
+                    const res = onEquipBestSkins();
+                    setEquipBestNotice(
+                      res.changedCount > 0
+                        ? `Đã tự động trang bị ${res.changedCount} Skin tốt nhất!`
+                        : 'Tất cả tướng đang đeo Skin tốt nhất rồi!'
+                    );
+                    window.setTimeout(() => {
+                      setEquipBestNotice((prev) =>
+                        prev && (prev.includes('tốt nhất') ? null : prev)
+                      );
+                    }, 2600);
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-extrabold uppercase tracking-wide shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Equip Best
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSkinOwnedOnly(false)}
@@ -1737,6 +1849,13 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               </button>
             </div>
           </div>
+
+          {equipBestNotice && (
+            <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+              {equipBestNotice}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
             {displayedSkinChars.map((ch) => {
@@ -2374,6 +2493,37 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {(() => {
+                  const bestSkin = getBestSkinForCharacter(
+                    modalChar.id,
+                    ownedSkins,
+                    equippedSkins[modalChar.id] ?? null
+                  );
+                  if (!bestSkin) return null;
+                  const alreadyBest = equippedSkins[modalChar.id] === bestSkin.id;
+                  return (
+                    <button
+                      type="button"
+                      disabled={alreadyBest}
+                      onClick={() => {
+                        soundEngine.playSfx('buy');
+                        if (onEquipBestSkins) {
+                          onEquipBestSkins(modalChar.id);
+                        } else {
+                          onEquipSkin(modalChar.id, bestSkin.id);
+                        }
+                      }}
+                      className={`flex items-center gap-1 px-3 min-h-[40px] rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
+                        alreadyBest
+                          ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 cursor-default'
+                          : 'bg-amber-500 hover:bg-amber-400 text-slate-950 active:scale-95'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {alreadyBest ? 'Đang đeo tốt nhất' : 'Equip Best'}
+                    </button>
+                  );
+                })()}
                 {equippedSkins[modalChar.id] && (
                   <button
                     type="button"
@@ -2445,7 +2595,9 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                         </div>
                         {skin.useDefaultModel ? (
                           <div className="text-[10px] font-semibold text-rose-300/90 pt-0.5">
-                            Ngoại hình mặc định (Prime) · Full 7 buff 12%–18%
+                            {skin.rarity === 'mythical'
+                              ? 'Ngoại hình mặc định (Prime) · Full 7 buff'
+                              : 'Trang phục gốc (giữ nguyên màu cổ điển)'}
                           </div>
                         ) : (
                           <div className="flex items-center gap-1.5 pt-0.5">

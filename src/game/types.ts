@@ -128,6 +128,7 @@ export interface AccessoryDef {
     damagePct?: number;
     speedPct?: number;
     defensePct?: number;
+    defenseFlat?: number;
     critRatePct?: number;
     cooldownReductionPct?: number;
     hpPct?: number;
@@ -144,7 +145,46 @@ export interface AccessoryDef {
     executeDmgPct?: number;
     skillDmgPct?: number;
     startingRage?: number;
+    reviveChargesPerRound?: number;
+    reviveHpRatio?: number;
+    burstCostReductionPct?: number;
+    synergyBoost?: number;
   };
+}
+
+export type AccessoryBreakthroughBranchId = 'a' | 'b';
+
+export interface AccessoryBreakthroughBonuses {
+  damagePct?: number;
+  speedPct?: number;
+  defenseFlat?: number;
+  hpPct?: number;
+  critRatePct?: number;
+  critDamagePct?: number;
+  cooldownReductionPct?: number;
+  rageGainPct?: number;
+  statusResistPct?: number;
+  lifestealPct?: number;
+  jumpPct?: number;
+  dashCdrPct?: number;
+  thornReflectPct?: number;
+  hpRegenPerSec?: number;
+  antiHealPct?: number;
+  armorPiercePct?: number;
+  executeDmgPct?: number;
+  skillDmgPct?: number;
+  startingRage?: number;
+  reviveHpBonus?: number;
+  burstCostReductionPct?: number;
+  burstDmgBonus?: number;
+}
+
+export interface AccessoryBreakthroughDef {
+  id: AccessoryBreakthroughBranchId;
+  name: string;
+  tag: string;
+  description: string;
+  bonuses: AccessoryBreakthroughBonuses;
 }
 
 export interface SkillDef {
@@ -254,6 +294,7 @@ export interface TeamFighterConfig {
   victoryEffectId?: string | null;
   accessories: string[];
   accessoryLevels?: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, AccessoryBreakthroughBranchId>;
   damageBoostActive?: boolean;
   regenBoostActive?: boolean;
 }
@@ -275,6 +316,7 @@ export interface MatchConfig {
   p1Accessories: string[];
   p2Accessories: string[];
   accessoryLevels?: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, AccessoryBreakthroughBranchId>;
   characterLevels?: Record<string, number>;
   roundTime: number; // 60, 90, 120, 180, or 0 for Unlimited
   totalRounds: number; // 1..15 (customizable)
@@ -304,6 +346,13 @@ export interface MatchConfig {
   startRageByTeamIndex?: number[];
   /** Tower Mode: Floors 5 & 10 spawn Raid Boss in Easy mode */
   isTowerEasyBoss?: boolean;
+  /** Interactive 5-lesson tutorial running inside Practice Mode with Doraemon */
+  isTutorial?: boolean;
+  /** Weekly Challenge fixed rules identifier (e.g. "2026-W52") */
+  weeklyChallengeKey?: string;
+  weeklyChallengeId?: string;
+  /** Weekly Challenge fairness: force Lv.1 base stats and disable accessories */
+  weeklyChallengeFairRules?: boolean;
 }
 
 export type OnlineQueueMode = 'unranked' | 'ranked';
@@ -363,6 +412,11 @@ export interface SeasonRewardTier {
   skinTickets: number;
 }
 
+export interface SeasonPodiumReward {
+  coins: number;
+  skinTickets: number;
+}
+
 export interface SeasonConfig {
   enabled: boolean;
   seasonNumber: number;
@@ -376,6 +430,8 @@ export interface SeasonConfig {
   baseResetPoints: number;
   autoReset: boolean;
   rewards: SeasonRewardTier[];
+  /** Thưởng đặc biệt cộng thêm cho Top 1, Top 2, Top 3 mùa giải */
+  podiumRewards?: [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward];
 }
 
 export interface SeasonHistoryEntry {
@@ -403,6 +459,8 @@ export interface SeasonPublicState {
   baseResetPoints: number;
   autoReset: boolean;
   rewards: SeasonRewardTier[];
+  /** Thưởng đặc biệt cộng thêm cho Top 1, Top 2, Top 3 mùa giải */
+  podiumRewards?: [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward];
   history: SeasonHistoryEntry[];
 }
 
@@ -452,8 +510,18 @@ export interface FighterHudSnapshot {
   counterStatus?: 'advantage' | 'disadvantage' | 'neutral';
   counterReason?: string;
   burstUsedThisRound?: boolean;
+  burstActive?: boolean;
+  burstCooldown?: number;
+  isBlocking?: boolean;
+  x?: number;
+  y?: number;
   juggleHitsTaken?: number;
   canBurst?: boolean;
+  eniShield?: number;
+  eniBurstLockTimer?: number;
+  nohnFearTimer?: number;
+  nohnDomainTimer?: number;
+  nohnShadowArmyCount?: number;
 }
 
 export interface RaidTelegraphHud {
@@ -522,6 +590,8 @@ export interface HudSnapshot {
   isMatchOver: boolean;
   frameData?: TrainingFrameDataSnapshot | null;
   netcodeStats?: NetcodeStats | null;
+  isWeeklyChallenge?: boolean;
+  matchElapsed?: number;
 }
 
 export interface MatchResult {
@@ -563,6 +633,7 @@ export interface MatchResult {
   };
   coinsEarned: number;
   ticketsEarned?: number;
+  forgeShardsEarned?: number;
   coinBreakdown: { label: string; amount: number }[];
   unlockedAchievements: string[];
   p1MinHpPct?: number;
@@ -591,6 +662,27 @@ export interface MatchResult {
   botRageActive?: boolean;
   /** Number of unlocked characters at the end of match (optional helper) */
   damageBlocked?: number;
+  weeklyChallengeKey?: string;
+  weeklyChallengeClearMs?: number;
+}
+
+export interface WeeklyChallengeEntry {
+  userId: string;
+  username: string;
+  clearTimeMs: number;
+  achievedAt: number;
+  rankPoints: number;
+  equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
+  equippedTitle?: string;
+}
+
+export interface WeeklyChallengePublicState {
+  weekKey: string;
+  entries: WeeklyChallengeEntry[];
+  myBestMs: number | null;
+  myRank: number | null;
+  rewardClaimed: boolean;
 }
 
 export interface ReplayFrame {
@@ -639,7 +731,7 @@ export interface AchievementDef {
   reward: number;
   /** Vé Gacha Skin thưởng thêm khi mở khóa thành tích */
   ticketReward?: number;
-  category?: 'general' | 'expert_perfect' | 'expert_lowhp' | 'collection' | 'online';
+  category?: 'general' | 'expert_perfect' | 'expert_lowhp' | 'collection' | 'online' | 'tower';
   titleRewardId?: string;
   cosmeticRewardId?: string;
   exclusiveReward?: boolean;
@@ -821,6 +913,12 @@ export interface PlayerStats {
   onlineWins?: number;
   onlineWinStreak?: number;
   onlineBestWinStreak?: number;
+  towerBestFloor?: number;
+  towerTotalFloorsCleared?: number;
+  towerClears?: number;
+  towerHardClears?: number;
+  towerExpertClears?: number;
+  towerNoAccClears?: number;
   totalPlaytimeSeconds?: number;
   characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
@@ -866,13 +964,20 @@ export interface BossDailyState {
   count: number; // số lượt đánh Boss đã dùng trong ngày (thắng/thua đều tính)
 }
 
+export interface TowerDailyState {
+  date: string; // YYYY-MM-DD (giờ máy người chơi)
+  count: number; // số lượt Leo Tháp đã dùng trong ngày (tối đa 2/ngày)
+}
+
 export interface SaveData {
   coins: number;
   unlockedCharacters: string[];
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, AccessoryBreakthroughBranchId>;
   accessorySlots?: number; // default 2, max 4 (upgrade 1: 1000, upgrade 2: 2000)
+  forgeShards?: number;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
   ownedCosmetics?: string[];
@@ -900,6 +1005,8 @@ export interface SaveData {
   redeemedCodes?: string[];
   dailyWheel?: DailyWheelState;
   bossDaily?: BossDailyState;
+  tutorialCompleted?: boolean;
+  towerDaily?: TowerDailyState;
   favoriteCharacters?: string[];
   showcaseSkins?: string[];
   activeBoosts?: ActiveBoostsState;
@@ -1118,6 +1225,7 @@ export interface NetFighterState {
   aceBreathTimer?: number;
   burstUsedThisRound?: boolean;
   burstFxTimer?: number;
+  burstCooldown?: number;
   jbSlashTimer?: number;
   jbSlamTimer?: number;
   jbVineTimer?: number;
@@ -1125,6 +1233,34 @@ export interface NetFighterState {
   jbVineTargetY?: number;
   jbTreeTimer?: number;
   jbCounterTimer?: number;
+  spiderWebTrapTimer?: number;
+  spiderWallPinTimer?: number;
+  spiderSwingTimer?: number;
+  spiderSwingAnchorX?: number;
+  spiderSwingAnchorY?: number;
+  spiderBarrageTimer?: number;
+  spiderBuffTimer?: number;
+  spiderMaxTimer?: number;
+  gravC1Phase?: 0 | 1 | 2;
+  gravC1Charge?: number;
+  gravDistortTimer?: number;
+  gravC2Active?: boolean;
+  gravC2HoldTime?: number;
+  gravC3BeamTimer?: number;
+  monvePoisonScreenTimer?: number;
+  monveCloudTimer?: number;
+  monveDevouredByIdx?: number;
+  monveDevourTimer?: number;
+  monveBurrowTimer?: number;
+  eniShield?: number;
+  eniGrabTimer?: number;
+  eniClawTimer?: number;
+  eniBurstLockTimer?: number;
+  eniLeechOrbsTimer?: number;
+  nohnFearTimer?: number;
+  nohnDomainTimer?: number;
+  nohnShadowArmyCount?: number;
+  nohnMutilateTimer?: number;
   strangeIllusion?: {
     timer: number;
     centerX: number;
@@ -1214,6 +1350,7 @@ export interface NetZoneState {
   maxLife: number;
   color: string;
   isUltimate?: boolean;
+  wallSide?: -1 | 0 | 1;
 }
 
 export interface RageCutinState {

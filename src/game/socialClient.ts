@@ -7,6 +7,7 @@ import type {
   CharacterSkinDef,
   ComboHighlightClip,
   BossDailyState,
+  TowerDailyState,
   DailyShopItemId,
   DailyShopState,
   DailyWheelState,
@@ -23,6 +24,7 @@ import type {
   SeasonPublicState,
   ServerAlertPayload,
   WhatsNewPayload,
+  WeeklyChallengePublicState,
 } from './types';
 
 export type FriendPresenceStatus = 'offline' | 'online' | 'in_lobby' | 'playing';
@@ -84,6 +86,10 @@ export interface AdminUserEntry {
   coins: number;
   rankPoints: number;
   skinTickets: number;
+  forgeShards?: number;
+  accessoryBreakthroughsCount?: number;
+  bossDailyCount?: number;
+  towerDailyCount?: number;
   wins: number;
   losses: number;
   highestCombo: number;
@@ -153,6 +159,7 @@ export interface AdminSnapshot {
   adminUserId?: string | null;
   rankThresholds?: RankThresholdsConfig;
   dailyShop?: DailyShopState;
+  weeklyChallenge?: WeeklyChallengePublicState;
 }
 
 export interface DirectMessage {
@@ -193,7 +200,9 @@ export interface CloudProfileSyncData {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, 'a' | 'b'>;
   accessorySlots?: number;
+  forgeShards?: number;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
   ownedCosmetics?: string[];
@@ -208,6 +217,7 @@ export interface CloudProfileSyncData {
   redeemedCodes: string[];
   dailyWheel: DailyWheelState;
   bossDaily?: BossDailyState;
+  towerDaily?: TowerDailyState;
   charStats: Record<string, { matches: number; wins: number }>;
   recentMatches: RecentMatchSummary[];
 }
@@ -263,6 +273,7 @@ export interface SocialAck {
   skinTickets?: number;
   ownedSkins?: string[];
   equippedSkins?: Record<string, string>;
+  changedCount?: number;
   rankDelta?: number;
   matchId?: string;
   comboClip?: ComboHighlightClip | null;
@@ -617,6 +628,7 @@ class SocialClientService {
             : (this.adminState?.adminUserId ?? null),
         rankThresholds: payload.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
         dailyShop: payload.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
+        weeklyChallenge: payload.weeklyChallenge || this.adminState?.weeklyChallenge,
       };
       if (payload.rankThresholds) {
         this.state.rankThresholds = applyRankThresholds(payload.rankThresholds);
@@ -934,6 +946,7 @@ class SocialClientService {
     redeemedCodes?: string[];
     dailyWheel?: DailyWheelState;
     bossDaily?: BossDailyState;
+    towerDaily?: TowerDailyState;
   }): Promise<SocialAck> {
     if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
     return this.emitWithAck('profile:sync_push', payload);
@@ -1017,6 +1030,11 @@ class SocialClientService {
   public async equipSkin(charId: string, skinId: string | null): Promise<SocialAck> {
     if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
     return this.emitWithAck('skin:equip', { charId, skinId });
+  }
+
+  public async equipBestSkins(charId?: string): Promise<SocialAck> {
+    if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
+    return this.emitWithAck('skin:equip_best', charId ? { charId } : {});
   }
 
   public async issueMatchToken(): Promise<SocialAck> {
@@ -1470,17 +1488,21 @@ class SocialClientService {
       | 'set_coins'
       | 'add_tickets'
       | 'set_tickets'
+      | 'add_shards'
+      | 'set_shards'
       | 'add_rp'
       | 'set_rp'
       | 'unlock_all_chars'
       | 'max_all_chars'
       | 'unlock_all_accessories'
       | 'max_all_accessories'
+      | 'reset_breakthroughs'
       | 'unlock_all_skins'
       | 'unlock_all_cosmetics'
       | 'unlock_all_titles'
       | 'grant_boosts_1h'
       | 'reset_boss_daily'
+      | 'reset_tower_daily'
       | 'reset_stats'
       | 'ban_user'
       | 'unban_user';
@@ -1505,6 +1527,7 @@ class SocialClientService {
         adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
         rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
         dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
+        weeklyChallenge: res.weeklyChallenge || this.adminState?.weeklyChallenge,
       };
       this.emitAdmin();
     }
@@ -1542,6 +1565,7 @@ class SocialClientService {
     scope: 'online' | 'all';
     coins: number;
     skinTickets: number;
+    forgeShards?: number;
     note?: string;
   }): Promise<SocialAck & Partial<AdminSnapshot>> {
     const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
@@ -1562,6 +1586,7 @@ class SocialClientService {
         adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
         rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
         dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
+        weeklyChallenge: res.weeklyChallenge || this.adminState?.weeklyChallenge,
       };
       this.emitAdmin();
     }
@@ -1603,6 +1628,67 @@ class SocialClientService {
         events: res.events,
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
+        weeklyChallenge: res.weeklyChallenge || this.adminState?.weeklyChallenge,
+      };
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async resetAllTowerDaily(): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
+      'admin:reset_all_tower_daily',
+      {}
+    );
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        ...this.adminState,
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
+        weeklyChallenge: res.weeklyChallenge || this.adminState?.weeklyChallenge,
+      };
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async deleteAdminWeeklyEntry(userId: string): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
+      'admin:delete_weekly_entry',
+      { userId }
+    );
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        ...this.adminState,
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
+        weeklyChallenge: res.weeklyChallenge || this.adminState?.weeklyChallenge,
+      };
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async resetAdminWeeklyChallenge(): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
+      'admin:reset_weekly_challenge',
+      {}
+    );
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        ...this.adminState,
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
+        weeklyChallenge: res.weeklyChallenge || this.adminState?.weeklyChallenge,
       };
       this.emitAdmin();
     }
@@ -1682,17 +1768,59 @@ class SocialClientService {
 
   public async claimTowerReward(
     highestClearedFloor: number,
-    difficulty: 'easy' | 'normal' | 'hard' | 'expert' = 'normal'
-  ): Promise<SocialAck & { reward?: { coins: number; skinTickets: number; rankPoints: number } }> {
+    difficulty: 'easy' | 'normal' | 'hard' | 'expert' = 'normal',
+    noAccessoryRun = false
+  ): Promise<
+    SocialAck & {
+      reward?: { coins: number; skinTickets: number; forgeShards?: number; rankPoints: number };
+      newlyUnlockedAchievements?: string[];
+    }
+  > {
     const res = await this.emitWithAck<
-      SocialAck & { reward?: { coins: number; skinTickets: number; rankPoints: number } }
-    >('tower:claim_reward', { highestClearedFloor, difficulty });
+      SocialAck & {
+        reward?: { coins: number; skinTickets: number; forgeShards?: number; rankPoints: number };
+        newlyUnlockedAchievements?: string[];
+      }
+    >('tower:claim_reward', { highestClearedFloor, difficulty, noAccessoryRun });
     return res;
   }
 
   public async payTowerEntry(): Promise<SocialAck & { coins?: number }> {
     const res = await this.emitWithAck<SocialAck & { coins?: number }>('tower:pay_entry', {});
     return res;
+  }
+
+  public async breakthroughAccessory(
+    accId: string,
+    branchId: 'a' | 'b'
+  ): Promise<SocialAck> {
+    return this.emitWithAck<SocialAck>('shop:breakthrough_accessory', { accId, branchId });
+  }
+
+  public async getWeeklyChallenge(): Promise<WeeklyChallengePublicState | null> {
+    const res = await this.emitWithAck<SocialAck & { state?: WeeklyChallengePublicState }>(
+      'weekly_challenge:get',
+      {}
+    );
+    return res.ok && res.state ? res.state : null;
+  }
+
+  public async submitWeeklyChallenge(payload: {
+    weekKey: string;
+    challengeId: string;
+    charId: string;
+    mapId: string;
+    clearTimeMs: number;
+  }): Promise<
+    SocialAck & {
+      state?: WeeklyChallengePublicState;
+      isNewBest?: boolean;
+      isNewTop1?: boolean;
+      rewardGranted?: boolean;
+      reward?: { coins: number; skinTickets: number };
+    }
+  > {
+    return this.emitWithAck('weekly_challenge:submit', payload);
   }
 }
 

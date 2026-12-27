@@ -710,5 +710,354 @@ export const NameplateArt: React.FC<NameplateArtProps> = ({ style, className = '
           </svg>
         </div>
       );
+
+    case 'cyber_wolf':
+      return (
+        <div
+          className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${className}`}
+          style={{
+            background:
+              'linear-gradient(90deg, #171522 0%, #191326 36%, #140c1f 74%, #0f0918 100%)',
+          }}
+        >
+          <svg
+            viewBox="0 0 360 64"
+            preserveAspectRatio="xMaxYMid slice"
+            className="absolute inset-0 w-full h-full"
+            fill="none"
+          >
+            <defs>
+              <linearGradient id="cwFade" x1="125" y1="0" x2="210" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#171522" stopOpacity="1" />
+                <stop offset="100%" stopColor="#171522" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id="cwSlash" x1="196" y1="0" x2="316" y2="38" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#ec4899" stopOpacity="0.2" />
+                <stop offset="30%" stopColor="#f472b6" stopOpacity="0.95" />
+                <stop offset="68%" stopColor="#fff1f2" stopOpacity="1" />
+                <stop offset="100%" stopColor="#f472b6" stopOpacity="0.25" />
+              </linearGradient>
+              <linearGradient id="cwFur" x1="210" y1="4" x2="338" y2="56" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#4c2c6b" />
+                <stop offset="52%" stopColor="#6f4699" />
+                <stop offset="100%" stopColor="#462862" />
+              </linearGradient>
+              <linearGradient id="cwCollar" x1="196" y1="12" x2="256" y2="62" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#353144" />
+                <stop offset="55%" stopColor="#524a66" />
+                <stop offset="100%" stopColor="#262133" />
+              </linearGradient>
+              <linearGradient id="cwRibbon" x1="148" y1="0" x2="262" y2="64" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#db2777" stopOpacity="0.05" />
+                <stop offset="42%" stopColor="#f472b6" stopOpacity="0.72" />
+                <stop offset="100%" stopColor="#be185d" stopOpacity="0.35" />
+              </linearGradient>
+            </defs>
+
+            {/* Pink background energy swoosh behind wolf */}
+            <path d="M138 0 L228 64 L274 64 L196 0 Z" fill="url(#cwRibbon)" opacity="0.58" />
+            <path d="M168 0 L248 64 L264 64 L182 0 Z" fill="#fbcfe8" opacity="0.2" />
+
+            {/* Stylized dark cyber-wolf neck silhouette & armor collar */}
+            <path d="M180 64 L194 0 L270 0 L318 14 L344 36 L336 54 L266 56 L220 64 Z" fill="#231633" />
+            <path
+              d="M214 64 C210 42, 212 20, 224 2 L248 4 C236 22, 236 42, 240 64 Z"
+              fill="url(#cwCollar)"
+              stroke="#0f0918"
+              strokeWidth="1.4"
+            />
+            <circle cx="225" cy="24" r="1.4" fill="#181326" />
+            <circle cx="221" cy="37" r="1.4" fill="#181326" />
+            <circle cx="223" cy="50" r="1.4" fill="#181326" />
+            <path d="M236 16 L246 18 M234 32 L244 33 M236 48 L246 47" stroke="#181326" strokeWidth="1" opacity="0.7" />
+
+            {/* Main purple wolf head & fierce snarling muzzle */}
+            <path
+              d="M244 8 C264 0, 294 0, 316 14 L344 30 C346 33, 344 38, 338 39 L298 37 L278 44 L290 50 L338 49 C340 52, 338 56, 330 57 L268 56 L242 52 C236 38, 236 22, 244 8 Z"
+              fill="url(#cwFur)"
+              stroke="#0d0815"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            {/* Darker inner mouth & snarl crease */}
+            <path d="M286 35 L337 38 L334 49 L288 48 Z" fill="#1a0d24" />
+            <path d="M262 24 L274 34 L258 43" stroke="#1a0d24" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M288 18 L314 25 L334 32" stroke="#2c1742" strokeWidth="1.6" strokeLinecap="round" />
+
+            {/* Sharp golden fangs */}
+            <path d="M294 37 L298 44 L302 37 Z" fill="#fde68a" stroke="#451a03" strokeWidth="0.6" />
+            <path d="M304 37 L307 43 L311 38 Z" fill="#fef3c7" stroke="#451a03" strokeWidth="0.5" />
+            <path d="M314 38 L317 44 L321 38 Z" fill="#fde68a" stroke="#451a03" strokeWidth="0.5" />
+            <path d="M324 38 L328 45 L332 39 Z" fill="#fef08a" stroke="#451a03" strokeWidth="0.6" />
+            <path d="M296 48 L299 44 L303 48 Z" fill="#fcd34d" />
+            <path d="M310 48 L313 43 L317 48 Z" fill="#fcd34d" />
+            <path d="M322 49 L325 45 L329 49 Z" fill="#fde68a" />
+
+            {/* Dark armored nose tip */}
+            <path d="M335 28 L345 31 C345 35, 342 37, 336 36 Z" fill="#223042" stroke="#0d0815" strokeWidth="1" />
+
+            {/* Menacing emerald green eye peeking under crest */}
+            <path d="M294 12 L313 17 L309 21 L294 16 Z" fill="#4ade80" />
+            <path d="M298 14 L307 17" stroke="#ecfdf5" strokeWidth="1.2" strokeLinecap="round" />
+
+            {/* Upper angular brow ridge / ear highlight */}
+            <path d="M242 2 L286 0 L306 10 L270 10 L248 16 Z" fill="#5b3482" stroke="#0d0815" strokeWidth="1.4" />
+            <path d="M262 3 L278 6 L268 9" fill="#6ee7b7" opacity="0.65" />
+
+            {/* Blazing pink-white diagonal energy slash across the eye */}
+            <g className="np-slash-pulse">
+              <path
+                d="M192 -4 L236 10 L328 36 L348 44 L318 39 L228 16 L178 4 Z"
+                fill="url(#cwSlash)"
+              />
+              <path
+                d="M212 4 L334 38"
+                stroke="#ffffff"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                opacity="0.95"
+              />
+              <path
+                d="M224 44 L240 31 L229 47 Z"
+                fill="#f472b6"
+                opacity="0.85"
+              />
+              <path
+                d="M250 18 L266 26 L246 21 Z"
+                fill="#fbcfe8"
+                opacity="0.8"
+              />
+            </g>
+
+            {/* Left smooth dark fade for readable player name */}
+            <rect x="0" y="0" width="205" height="64" fill="url(#cwFade)" />
+          </svg>
+        </div>
+      );
+
+    case 'white_wolf_eye':
+      return (
+        <div
+          className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${className}`}
+          style={{
+            background:
+              'linear-gradient(90deg, #2d2c32 0%, #3a3742 38%, #6d6978 62%, #d5d0c8 82%, #f4efe6 100%)',
+          }}
+        >
+          <svg
+            viewBox="0 0 360 64"
+            preserveAspectRatio="xMaxYMid slice"
+            className="absolute inset-0 w-full h-full"
+            fill="none"
+          >
+            <defs>
+              <linearGradient id="wwFurFade" x1="120" y1="0" x2="265" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#2d2c32" stopOpacity="1" />
+                <stop offset="35%" stopColor="#4c4855" stopOpacity="0.85" />
+                <stop offset="68%" stopColor="#d8d2c7" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="#f5f0e6" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id="wwIris" x1="286" y1="14" x2="286" y2="48" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#3b1d6a" />
+                <stop offset="38%" stopColor="#7c4ddb" />
+                <stop offset="76%" stopColor="#c084fc" />
+                <stop offset="100%" stopColor="#f3e8ff" />
+              </linearGradient>
+              <radialGradient id="wwSclera" cx="50%" cy="46%" r="55%">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="75%" stopColor="#e9e6ee" />
+                <stop offset="100%" stopColor="#b8b0c4" />
+              </radialGradient>
+            </defs>
+
+            {/* Right ivory fur canvas */}
+            <rect x="170" y="0" width="190" height="64" fill="#f3eee4" />
+
+            {/* Soft flowing cream-lavender wolf fur tufts sweeping left */}
+            <path d="M126 16 C172 6, 224 12, 266 0 L190 0 C158 6, 138 10, 126 16 Z" fill="#cec8be" opacity="0.65" />
+            <path d="M138 30 C180 18, 232 22, 286 6 L248 2 C202 10, 166 16, 138 30 Z" fill="#9c96a4" opacity="0.58" />
+            <path d="M150 48 C192 34, 240 40, 294 52 L254 64 C208 58, 174 52, 150 48 Z" fill="#b7b1be" opacity="0.6" />
+            <path d="M174 26 C206 16, 236 16, 268 12 L256 26 C224 24, 198 24, 174 26 Z" fill="#ebe5d8" opacity="0.88" />
+            <path d="M178 44 C210 34, 236 36, 272 34 L264 46 C234 44, 206 46, 178 44 Z" fill="#e5dfd1" opacity="0.85" />
+            <path d="M196 58 C230 50, 272 52, 326 62 L242 64 Z" fill="#dcd6c7" opacity="0.82" />
+            <path d="M294 0 C316 6, 336 12, 354 24 L360 12 L360 0 Z" fill="#e6dfd2" opacity="0.8" />
+            <path d="M198 10 C226 14, 250 10, 272 20" stroke="#c8c0b4" strokeWidth="2.5" strokeLinecap="round" opacity="0.65" />
+            <path d="M188 38 C216 32, 244 36, 268 42" stroke="#bdb4c2" strokeWidth="2" strokeLinecap="round" opacity="0.55" />
+
+            {/* Soft dark shadow around outer eye socket */}
+            <path d="M236 12 C264 14, 300 22, 328 50 L318 54 C290 48, 258 40, 248 24 Z" fill="#35313c" opacity="0.35" />
+
+            {/* Crisp sclera & sharp black eye contour */}
+            <path
+              d="M244 18 C272 22, 304 30, 324 52 C302 51, 268 46, 252 30 C248 26, 245 22, 244 18 Z"
+              fill="url(#wwSclera)"
+            />
+
+            {/* Luminous purple amethyst wolf iris */}
+            <clipPath id="wwEyeClip">
+              <path d="M244 18 C272 22, 304 30, 324 52 C302 51, 268 46, 252 30 C248 26, 245 22, 244 18 Z" />
+            </clipPath>
+            <g clipPath="url(#wwEyeClip)">
+              <ellipse cx="283" cy="34" rx="18" ry="17" fill="url(#wwIris)" />
+              <ellipse cx="283" cy="34" rx="14.5" ry="14" stroke="#4c1d95" strokeWidth="1.2" opacity="0.55" />
+              {/* Vertical sharp slit pupil */}
+              <ellipse cx="284" cy="34" rx="4.2" ry="11.5" fill="#180a2b" />
+              {/* Lower glowing lavender bounce light */}
+              <ellipse cx="286" cy="43" rx="9" ry="4" fill="#e9d5ff" opacity="0.72" />
+              {/* Crisp specular eye highlights */}
+              <circle cx="275" cy="27" r="3.4" fill="#ffffff" opacity="0.95" />
+              <circle cx="294" cy="40" r="1.7" fill="#f3e8ff" opacity="0.88" />
+            </g>
+
+            {/* Bold winged black upper lash & sleek lower rim */}
+            <path
+              d="M226 10 C252 13, 286 20, 314 34 C324 39, 330 46, 334 55 C325 48, 315 41, 302 35 C278 24, 254 21, 232 18 L244 18 C238 14, 232 12, 226 10 Z"
+              fill="#0e0c14"
+            />
+            <path
+              d="M248 24 C258 38, 278 46, 306 50 L316 53 C286 52, 260 46, 246 30 Z"
+              fill="#171420"
+            />
+            {/* Dramatic tear-duct flare */}
+            <path d="M320 44 L334 56 L317 50 Z" fill="#0d0b12" />
+
+            {/* Left smooth dark charcoal fade for readable text */}
+            <rect x="0" y="0" width="240" height="64" fill="url(#wwFurFade)" />
+          </svg>
+        </div>
+      );
+
+    case 'solar_wind':
+      return (
+        <div
+          className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${className}`}
+          style={{
+            background:
+              'linear-gradient(90deg, #272230 0%, #3d243b 32%, #68283e 56%, #bd4b28 78%, #ef7c27 92%, #f9b24e 100%)',
+          }}
+        >
+          <svg
+            viewBox="0 0 360 64"
+            preserveAspectRatio="xMaxYMid slice"
+            className="absolute inset-0 w-full h-full"
+            fill="none"
+          >
+            <defs>
+              <radialGradient id="swGlow" cx="96%" cy="54%" r="48%">
+                <stop offset="0%" stopColor="#fef08a" stopOpacity="0.9" />
+                <stop offset="32%" stopColor="#fb923c" stopOpacity="0.72" />
+                <stop offset="68%" stopColor="#b91c1c" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#272230" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id="swRibbon1" x1="120" y1="0" x2="360" y2="28" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#be123c" stopOpacity="0" />
+                <stop offset="45%" stopColor="#fb7185" stopOpacity="0.34" />
+                <stop offset="78%" stopColor="#fdba74" stopOpacity="0.58" />
+                <stop offset="100%" stopColor="#fef3c7" stopOpacity="0.78" />
+              </linearGradient>
+              <linearGradient id="swRibbon2" x1="145" y1="64" x2="360" y2="18" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#701a75" stopOpacity="0" />
+                <stop offset="42%" stopColor="#ea580c" stopOpacity="0.48" />
+                <stop offset="82%" stopColor="#fde047" stopOpacity="0.62" />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity="0.55" />
+              </linearGradient>
+            </defs>
+
+            <rect x="0" y="0" width="360" height="64" fill="url(#swGlow)" />
+
+            {/* Flowing fiery silk wind ribbons */}
+            <g className="np-wind-drift">
+              <path d="M110 8 C178 -6, 250 18, 360 6 L360 22 C258 34, 182 14, 110 22 Z" fill="url(#swRibbon1)" />
+              <path d="M132 42 C202 18, 272 52, 360 28 L360 50 C276 66, 206 38, 132 54 Z" fill="url(#swRibbon2)" />
+              <path d="M174 24 C236 10, 294 38, 360 20 L360 29 C292 48, 232 22, 174 34 Z" fill="#fef3c7" opacity="0.24" />
+              <path d="M210 56 C268 42, 316 54, 360 44 L360 64 L210 64 Z" fill="#f97316" opacity="0.32" />
+            </g>
+
+            {/* Delicate twinkling white stardust across sunset wind */}
+            {[
+              { x: 184, y: 18, s: 1.5, d: '0.2s' },
+              { x: 204, y: 40, s: 2.2, d: '0.8s' },
+              { x: 222, y: 12, s: 1.4, d: '1.3s' },
+              { x: 244, y: 46, s: 3.6, d: '0.1s' },
+              { x: 266, y: 26, s: 1.8, d: '1.0s' },
+              { x: 282, y: 10, s: 3.2, d: '0.5s' },
+              { x: 306, y: 38, s: 2.0, d: '1.6s' },
+              { x: 332, y: 18, s: 2.6, d: '0.4s' },
+              { x: 344, y: 48, s: 1.7, d: '1.1s' },
+            ].map((st, i) => (
+              <path
+                key={i}
+                className="np-star"
+                d={`M${st.x} ${st.y - st.s} L${st.x + st.s * 0.28} ${st.y - st.s * 0.28} L${st.x + st.s} ${st.y} L${st.x + st.s * 0.28} ${st.y + st.s * 0.28} L${st.x} ${st.y + st.s} L${st.x - st.s * 0.28} ${st.y + st.s * 0.28} L${st.x - st.s} ${st.y} L${st.x - st.s * 0.28} ${st.y - st.s * 0.28} Z`}
+                fill="#fffbeb"
+                opacity={i % 2 === 0 ? 0.92 : 0.72}
+                style={{ animationDelay: st.d }}
+              />
+            ))}
+            {[
+              { cx: 196, cy: 28, r: 0.9 },
+              { cx: 214, cy: 52, r: 1.1 },
+              { cx: 236, cy: 32, r: 1.0 },
+              { cx: 256, cy: 14, r: 0.8 },
+              { cx: 278, cy: 50, r: 1.2 },
+              { cx: 298, cy: 24, r: 0.9 },
+              { cx: 318, cy: 12, r: 1.1 },
+            ].map((d, i) => (
+              <circle key={`dust-${i}`} cx={d.cx} cy={d.cy} r={d.r} fill="#ffffff" opacity="0.72" />
+            ))}
+          </svg>
+        </div>
+      );
+
+    case 'loading_spinner': {
+      const spokes = Array.from({ length: 12 }, (_, i) => {
+        const angle = i * 30;
+        const opacity = 0.22 + ((i + 1) / 12) * 0.78;
+        const color =
+          i >= 10 ? '#f8fafc' : i >= 7 ? '#c7d2fe' : i >= 4 ? '#818cf8' : '#4f57b8';
+        return { angle, opacity, color };
+      });
+      return (
+        <div
+          className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${className}`}
+          style={{
+            background:
+              'linear-gradient(90deg, #1d2040 0%, #1a2048 52%, #171e4b 100%)',
+          }}
+        >
+          <svg
+            viewBox="0 0 360 64"
+            preserveAspectRatio="xMaxYMid slice"
+            className="absolute inset-0 w-full h-full"
+            fill="none"
+          >
+            <defs>
+              <radialGradient id="lsAura" cx="318" cy="32" r="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#818cf8" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#171e4b" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="318" cy="32" r="32" fill="url(#lsAura)" />
+            <g transform="translate(318 32)">
+              <g className="np-spinner-rot">
+                {spokes.map((sp, i) => (
+                  <rect
+                    key={i}
+                    x="-2.4"
+                    y="-22"
+                    width="4.8"
+                    height="12.5"
+                    rx="2.4"
+                    fill={sp.color}
+                    fillOpacity={sp.opacity}
+                    transform={`rotate(${sp.angle})`}
+                  />
+                ))}
+              </g>
+            </g>
+          </svg>
+        </div>
+      );
+    }
   }
 };

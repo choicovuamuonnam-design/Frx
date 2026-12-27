@@ -8,9 +8,9 @@ export const ACCESSORIES: AccessoryDef[] = [
     price: 220,
     description: 'Cường hóa lực đấm cực mạnh nhưng phải đánh đổi khả năng phòng ngự.',
     strength: '+10% Sát thương mọi đòn đánh và kỹ năng',
-    weakness: '-5% Phòng thủ',
+    weakness: '-5 Giáp',
     color: '#EF4444',
-    bonuses: { damagePct: 0.10, defensePct: -0.05 },
+    bonuses: { damagePct: 0.10, defenseFlat: -5 },
   },
   {
     id: 'acc_boots',
@@ -29,10 +29,10 @@ export const ACCESSORIES: AccessoryDef[] = [
     category: 'armor',
     price: 240,
     description: 'Giảm sát thương nhận vào đáng kể nhưng làm giảm độ cơ động.',
-    strength: '+12% Phòng thủ',
+    strength: '+12 Giáp (~9% giảm sát thương)',
     weakness: '-5% Tốc độ di chuyển',
     color: '#94A3B8',
-    bonuses: { defensePct: 0.12, speedPct: -0.05 },
+    bonuses: { defenseFlat: 12, speedPct: -0.05 },
   },
   {
     id: 'acc_ring',
@@ -74,9 +74,9 @@ export const ACCESSORIES: AccessoryDef[] = [
     price: 260,
     description: 'Bùng nổ Nộ cực nhanh nhưng dễ tổn thương khi chưa bật Nộ.',
     strength: '+20% Tốc độ tích Nộ',
-    weakness: '-6% Phòng thủ',
+    weakness: '-6 Giáp',
     color: '#F97316',
-    bonuses: { rageGainPct: 0.20, defensePct: -0.06 },
+    bonuses: { rageGainPct: 0.20, defenseFlat: -6 },
   },
   {
     id: 'acc_scarf',
@@ -107,9 +107,9 @@ export const ACCESSORIES: AccessoryDef[] = [
     price: 210,
     description: 'Làm chủ không chiến và Dash liên tục nhưng giảm giáp bảo vệ.',
     strength: '+14% Lực nhảy & -20% CD Dash',
-    weakness: '-6% Phòng thủ',
+    weakness: '-6 Giáp',
     color: '#34D399',
-    bonuses: { jumpPct: 0.14, dashCdrPct: 0.20, defensePct: -0.06 },
+    bonuses: { jumpPct: 0.14, dashCdrPct: 0.20, defenseFlat: -6 },
   },
   {
     id: 'acc_thorn_cloak',
@@ -173,9 +173,9 @@ export const ACCESSORIES: AccessoryDef[] = [
     price: 380,
     description: 'Cực mạnh khi đối thủ thấp máu nhưng mất lợi thế phòng ngự.',
     strength: '+16% ST Kết Liễu (<45% HP) & +6% Chí mạng',
-    weakness: '-7% Phòng thủ',
+    weakness: '-7 Giáp',
     color: '#FB7185',
-    bonuses: { executeDmgPct: 0.16, critRatePct: 0.06, defensePct: -0.07 },
+    bonuses: { executeDmgPct: 0.16, critRatePct: 0.06, defenseFlat: -7 },
   },
   {
     id: 'acc_arcane_orb',
@@ -198,6 +198,39 @@ export const ACCESSORIES: AccessoryDef[] = [
     weakness: '+10% Thời gian bị khống chế',
     color: '#FBBF24',
     bonuses: { startingRage: 17, rageGainPct: 0.12, statusResistPct: -0.10 },
+  },
+  {
+    id: 'acc_revive_charm',
+    name: 'Bùa Hộ Mệnh',
+    category: 'relic',
+    price: 450,
+    description: 'Cho bạn thêm 1 mạng trong mỗi round! Máu hồi sinh tăng từ 25% (Lv.1) lên 40% (Lv.10) và bất tử ngắn.',
+    strength: 'Có 2 mạng / round (Hồi sinh 25% → 40% HP tối đa + 1.15s bất tử)',
+    weakness: '-4% Sát thương tổng thể',
+    color: '#FDE047',
+    bonuses: { reviveChargesPerRound: 1, reviveHpRatio: 0.25, damagePct: -0.04 },
+  },
+  {
+    id: 'acc_breaker_belt',
+    name: 'Đai Phá Thế',
+    category: 'charm',
+    price: 390,
+    description: 'Giúp bạn thoát combo thường xuyên hơn nhờ Burst tốn ít Nộ (giảm từ 24% ở Lv.1 lên 60% ở Lv.10), đổi lại sát thương giảm nhẹ.',
+    strength: 'Burst tốn ít Nộ hơn (-24% ở Lv.1 → -60% ở Lv.10)',
+    weakness: '-10% Sát thương tổng thể (Burst giảm ST tương ứng)',
+    color: '#38BDF8',
+    bonuses: { burstCostReductionPct: 0.24, damagePct: -0.10 },
+  },
+  {
+    id: 'acc_synergy_bond',
+    name: 'Cặp Tuyệt Thế',
+    category: 'ring',
+    price: 420,
+    description: 'Khuyến khích phối đồ sáng tạo! Đeo kèm 1 phụ kiện bất kỳ sẽ kích hoạt hiệu ứng cộng hưởng mạnh theo món còn lại.',
+    strength: 'Cộng hưởng mạnh với món thứ 2 (Công / Thủ / Tốc / Hồi sinh / Phá thế)',
+    weakness: 'Đeo 1 mình chỉ +4% HP & +4% Sát thương',
+    color: '#C084FC',
+    bonuses: { hpPct: 0.04, damagePct: 0.04, synergyBoost: 1 },
   },
 ];
 
@@ -499,6 +532,63 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     ticketReward: 7,
     category: 'online',
   },
+  // Nhóm Leo Tháp 10 Tầng
+  {
+    id: 'ach_tower_floor_5',
+    title: 'Chinh Phục Tầng Giữa',
+    description: 'Vượt qua Tầng 5 (Boss Tháp đầu tiên) trong chế độ Leo Tháp.',
+    reward: 150,
+    ticketReward: 1,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_clear_1',
+    title: 'Đỉnh Cao Leo Tháp',
+    description: 'Vượt trọn vẹn 10/10 tầng Tháp lần đầu tiên.',
+    reward: 350,
+    ticketReward: 2,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_clear_5',
+    title: 'Kẻ Thống Trị Ngọn Tháp',
+    description: 'Hoàn thành Leo Tháp (10/10 tầng) đủ 5 lần.',
+    reward: 750,
+    ticketReward: 4,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_hard_clear',
+    title: 'Thử Thách Khắc Nghiệt',
+    description: 'Chinh phục 10/10 tầng Tháp ở độ khó Hard hoặc Expert.',
+    reward: 550,
+    ticketReward: 3,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_expert_clear',
+    title: 'Bá Chủ Tháp Expert',
+    description: 'Chinh phục 10/10 tầng Tháp ở độ khó Expert.',
+    reward: 1000,
+    ticketReward: 5,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_no_acc_clear',
+    title: 'Tay Không Lên Đỉnh',
+    description: 'Vượt trọn vẹn 10/10 tầng Tháp mà không chọn phụ kiện nào.',
+    reward: 800,
+    ticketReward: 4,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_floors_50',
+    title: 'Lữ Khách Bền Bỉ',
+    description: 'Tích lũy vượt tổng cộng 50 tầng Tháp.',
+    reward: 600,
+    ticketReward: 3,
+    category: 'tower',
+  },
 ];
 
 export const DEFAULT_ACCESSORY_SLOTS = 2;
@@ -533,18 +623,45 @@ export function getAccessoryBonusScale(level: number): number {
   return 1 + (lvl - 1) * 0.15;
 }
 
+/** Negative trade-off penalties scale lightly with level (1.0x at Lv.1 -> 1.45x at Lv.10). */
+export function getAccessoryWeaknessScale(level: number): number {
+  const lvl = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(level)));
+  return 1 + (lvl - 1) * 0.05;
+}
+
+/** Scale Bùa Hộ Mệnh revive HP linearly from 25% (Lv.1) to 40% (Lv.10). */
+export function getReviveHpRatioForLevel(level: number): number {
+  const lvl = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(level)));
+  const t = (lvl - 1) / (MAX_ACCESSORY_LEVEL - 1);
+  return 0.25 + t * 0.15;
+}
+
+/** Scale Đai Phá Thế burst cost reduction linearly from 24% (Lv.1) to 60% (Lv.10) — no wasted levels! */
+export function getBreakerBeltReductionPct(level: number): number {
+  const lvl = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(level)));
+  const t = (lvl - 1) / (MAX_ACCESSORY_LEVEL - 1);
+  return 0.24 + t * 0.36;
+}
+
 export function formatAccessoryBonuses(acc: AccessoryDef, level: number): string {
   const scale = getAccessoryBonusScale(level);
-  const eff = (v: number) => (v > 0 ? v * scale : v);
+  const weakScale = getAccessoryWeaknessScale(level);
+  const eff = (v: number) => (v > 0 ? v * scale : v * weakScale);
   const signedPct = (v: number, label: string, invert = false) => {
     const val = eff(v) * 100;
     const shown = invert ? -val : val;
     const sign = shown > 0 ? '+' : '';
     return `${sign}${shown.toFixed(1)}% ${label}`;
   };
+  const signedFlat = (v: number, label: string) => {
+    const val = eff(v);
+    const sign = val > 0 ? '+' : '';
+    return `${sign}${val.toFixed(1)} ${label}`;
+  };
   const parts: string[] = [];
   if (acc.bonuses.damagePct) parts.push(signedPct(acc.bonuses.damagePct, 'Sát thương'));
   if (acc.bonuses.speedPct) parts.push(signedPct(acc.bonuses.speedPct, 'Tốc độ'));
+  if (acc.bonuses.defenseFlat) parts.push(signedFlat(acc.bonuses.defenseFlat, 'Giáp'));
   if (acc.bonuses.defensePct) parts.push(signedPct(acc.bonuses.defensePct, 'Phòng thủ'));
   if (acc.bonuses.critRatePct) parts.push(signedPct(acc.bonuses.critRatePct, 'Chí mạng'));
   if (acc.bonuses.cooldownReductionPct) parts.push(signedPct(acc.bonuses.cooldownReductionPct, 'Hồi chiêu', true));
@@ -577,7 +694,458 @@ export function formatAccessoryBonuses(acc: AccessoryDef, level: number): string
     const val = Math.min(40, Math.round(eff(acc.bonuses.startingRage)));
     parts.push(`+${val} Nộ đầu Round`);
   }
+  if (acc.bonuses.reviveChargesPerRound) {
+    const revPct = Math.round(getReviveHpRatioForLevel(level) * 100);
+    parts.push(`+${acc.bonuses.reviveChargesPerRound} mạng/round (${revPct}% HP)`);
+  }
+  if (acc.bonuses.burstCostReductionPct) {
+    const val = getBreakerBeltReductionPct(level);
+    parts.push(`-${Math.round(val * 100)}% Nộ Burst`);
+  }
+  if (acc.bonuses.synergyBoost) {
+    parts.push(`Cộng hưởng khi đeo kèm món khác`);
+  }
   return parts.join(' · ');
+}
+
+export interface AccessorySynergyResult {
+  id: string;
+  label: string;
+  detail: string;
+  color: string;
+  damagePct?: number;
+  defensePct?: number;
+  defenseFlat?: number;
+  hpPct?: number;
+  speedPct?: number;
+  critRatePct?: number;
+  cooldownReductionPct?: number;
+  hpRegenPerSec?: number;
+  statusResistPct?: number;
+  reviveHpBonus?: number;
+  burstCostExtraPct?: number;
+  negateDmgPenalty?: number;
+}
+
+/** Resolve active pair synergy when Cặp Tuyệt Thế (or matching pairs) are equipped together. */
+export function resolveAccessorySynergy(accessoryIds: string[]): AccessorySynergyResult | null {
+  if (!Array.isArray(accessoryIds) || accessoryIds.length < 2) return null;
+  const hasBond = accessoryIds.includes('acc_synergy_bond');
+  const other = accessoryIds.find((id) => id !== 'acc_synergy_bond');
+  if (hasBond && other) {
+    if (other === 'acc_revive_charm') {
+      return {
+        id: 'bond_revive',
+        label: 'Cặp Bất Tử',
+        detail: 'Hồi sinh +10% HP & +8 Giáp',
+        color: '#FDE047',
+        reviveHpBonus: 0.1,
+        defenseFlat: 8,
+      };
+    }
+    if (other === 'acc_breaker_belt') {
+      return {
+        id: 'bond_breaker',
+        label: 'Cặp Phá Thế',
+        detail: 'Burst giảm thêm 10% Nộ & +10% Sát thương bù trừ',
+        color: '#38BDF8',
+        burstCostExtraPct: 0.1,
+        damagePct: 0.1,
+      };
+    }
+    const otherDef = ACCESSORIES.find((a) => a.id === other);
+    if (otherDef?.category === 'weapon' || otherDef?.category === 'ring') {
+      return {
+        id: 'bond_offense',
+        label: 'Cặp Cuồng Công',
+        detail: '+10% Sát thương & +6% Chí mạng',
+        color: '#F97316',
+        damagePct: 0.1,
+        critRatePct: 0.06,
+      };
+    }
+    if (otherDef?.category === 'armor' || otherDef?.category === 'relic') {
+      return {
+        id: 'bond_defense',
+        label: 'Cặp Bất Hoại',
+        detail: '+10% HP · +12 Giáp · +3 HP/s',
+        color: '#22C55E',
+        hpPct: 0.1,
+        defenseFlat: 12,
+        hpRegenPerSec: 3,
+      };
+    }
+    return {
+      id: 'bond_agile',
+      label: 'Cặp Thần Tốc',
+      detail: '+10% Tốc độ & -10% Hồi chiêu',
+      color: '#C084FC',
+      speedPct: 0.1,
+      cooldownReductionPct: 0.1,
+    };
+  }
+  return null;
+}
+
+export const ACCESSORY_BREAKTHROUGH_COST_SHARDS = 5;
+export const ACCESSORY_BREAKTHROUGH_SWITCH_COST_SHARDS = 2;
+
+export const ACCESSORY_BREAKTHROUGHS: Record<
+  string,
+  [import('./types').AccessoryBreakthroughDef, import('./types').AccessoryBreakthroughDef]
+> = {
+  acc_gauntlet: [
+    {
+      id: 'a',
+      name: 'Quyền Bá Vương',
+      tag: 'Công Cực Đại',
+      description: '+8% Sát thương & +8% Xuyên giáp',
+      bonuses: { damagePct: 0.08, armorPiercePct: 0.08 },
+    },
+    {
+      id: 'b',
+      name: 'Găng Thiết Giáp',
+      tag: 'Cân Bằng',
+      description: '+10 Giáp & +5% HP tối đa',
+      bonuses: { defenseFlat: 10, hpPct: 0.05 },
+    },
+  ],
+  acc_boots: [
+    {
+      id: 'a',
+      name: 'Phong Thần Bộ',
+      tag: 'Siêu Cơ Động',
+      description: '+8% Tốc độ & -12% CD Dash',
+      bonuses: { speedPct: 0.08, dashCdrPct: 0.12 },
+    },
+    {
+      id: 'b',
+      name: 'Bộ Pháp Kiên Định',
+      tag: 'Cân Bằng',
+      description: '+10% HP tối đa & +6 Giáp',
+      bonuses: { hpPct: 0.10, defenseFlat: 6 },
+    },
+  ],
+  acc_armor: [
+    {
+      id: 'a',
+      name: 'Pháo Đài Thép',
+      tag: 'Thủ Cực Đại',
+      description: '+14 Giáp & +8% HP tối đa',
+      bonuses: { defenseFlat: 14, hpPct: 0.08 },
+    },
+    {
+      id: 'b',
+      name: 'Giáp Lưu Động',
+      tag: 'Cân Bằng',
+      description: '+8% Tốc độ & -10% Khống chế',
+      bonuses: { speedPct: 0.08, statusResistPct: 0.10 },
+    },
+  ],
+  acc_ring: [
+    {
+      id: 'a',
+      name: 'Ám Sát Chỉ Hoàn',
+      tag: 'Nổ Chí Mạng',
+      description: '+6% Chí mạng & +20% ST Crit',
+      bonuses: { critRatePct: 0.06, critDamagePct: 0.20 },
+    },
+    {
+      id: 'b',
+      name: 'Nhẫn Ổn Định',
+      tag: 'Cân Bằng',
+      description: '+8% Sát thương & +5% HP tối đa',
+      bonuses: { damagePct: 0.08, hpPct: 0.05 },
+    },
+  ],
+  acc_charm: [
+    {
+      id: 'a',
+      name: 'Đồng Hồ Vô Tận',
+      tag: 'Spam Chiêu',
+      description: '-8% Hồi chiêu & +10% ST Kỹ Năng',
+      bonuses: { cooldownReductionPct: 0.08, skillDmgPct: 0.10 },
+    },
+    {
+      id: 'b',
+      name: 'Bùa Khôi Phục',
+      tag: 'Cân Bằng',
+      description: '+8% Sát thương & +4 HP/giây',
+      bonuses: { damagePct: 0.08, hpRegenPerSec: 4 },
+    },
+  ],
+  acc_bloodgem: [
+    {
+      id: 'a',
+      name: 'Tim Bất Diệt',
+      tag: 'Siêu Máu',
+      description: '+12% HP tối đa & +6 HP/giây',
+      bonuses: { hpPct: 0.12, hpRegenPerSec: 6 },
+    },
+    {
+      id: 'b',
+      name: 'Huyết Nộ',
+      tag: 'Cân Bằng',
+      description: '+18% Tốc độ tích Nộ & +4% Hút máu',
+      bonuses: { rageGainPct: 0.18, lifestealPct: 0.04 },
+    },
+  ],
+  acc_rageorb: [
+    {
+      id: 'a',
+      name: 'Cuồng Hỏa Châu',
+      tag: 'Bùng Nộ',
+      description: '+18% Tích Nộ & +12 Nộ đầu Round',
+      bonuses: { rageGainPct: 0.18, startingRage: 12 },
+    },
+    {
+      id: 'b',
+      name: 'Ngọc Hộ Thân',
+      tag: 'Cân Bằng',
+      description: '+12 Giáp & +10% Kháng khống chế',
+      bonuses: { defenseFlat: 12, statusResistPct: 0.10 },
+    },
+  ],
+  acc_scarf: [
+    {
+      id: 'a',
+      name: 'Khăn Thánh Ngự',
+      tag: 'Kháng CC',
+      description: '-15% Khống chế & +8 Giáp',
+      bonuses: { statusResistPct: 0.15, defenseFlat: 8 },
+    },
+    {
+      id: 'b',
+      name: 'Khăn Sắc Bén',
+      tag: 'Cân Bằng',
+      description: '+7% Chí mạng & +5% Tốc độ',
+      bonuses: { critRatePct: 0.07, speedPct: 0.05 },
+    },
+  ],
+  acc_vampiric_fang: [
+    {
+      id: 'a',
+      name: 'Huyết Chủ',
+      tag: 'Siêu Hút Máu',
+      description: '+7% Hút máu & +6% Sát thương',
+      bonuses: { lifestealPct: 0.07, damagePct: 0.06 },
+    },
+    {
+      id: 'b',
+      name: 'Nanh Bền Bỉ',
+      tag: 'Cân Bằng',
+      description: '+12% HP tối đa & +8 Giáp',
+      bonuses: { hpPct: 0.12, defenseFlat: 8 },
+    },
+  ],
+  acc_feather: [
+    {
+      id: 'a',
+      name: 'Cánh Thiên Không',
+      tag: 'Không Chiến',
+      description: '+10% Lực nhảy & -15% CD Dash',
+      bonuses: { jumpPct: 0.10, dashCdrPct: 0.15 },
+    },
+    {
+      id: 'b',
+      name: 'Vũ Y Hộ Thể',
+      tag: 'Cân Bằng',
+      description: '+12 Giáp & +6% HP tối đa',
+      bonuses: { defenseFlat: 12, hpPct: 0.06 },
+    },
+  ],
+  acc_thorn_cloak: [
+    {
+      id: 'a',
+      name: 'Gai Ác Mộng',
+      tag: 'Phản Đòn',
+      description: '+10% Phản ST & +10 Giáp',
+      bonuses: { thornReflectPct: 0.10, defenseFlat: 10 },
+    },
+    {
+      id: 'b',
+      name: 'Áo Choàng Gió',
+      tag: 'Cân Bằng',
+      description: '+10% Tốc độ & +5 HP/giây',
+      bonuses: { speedPct: 0.10, hpRegenPerSec: 5 },
+    },
+  ],
+  acc_crit_crown: [
+    {
+      id: 'a',
+      name: 'Vương Miện Diệt Thế',
+      tag: 'Crit Tối Thượng',
+      description: '+24% ST Crit & +6% Chí mạng',
+      bonuses: { critDamagePct: 0.24, critRatePct: 0.06 },
+    },
+    {
+      id: 'b',
+      name: 'Vương Miện Nhanh',
+      tag: 'Cân Bằng',
+      description: '-10% Hồi chiêu & +5% Tốc độ',
+      bonuses: { cooldownReductionPct: 0.10, speedPct: 0.05 },
+    },
+  ],
+  acc_spirit_core: [
+    {
+      id: 'a',
+      name: 'Lõi Trường Sinh',
+      tag: 'Siêu Hồi Phục',
+      description: '+9 HP/giây & +8% HP tối đa',
+      bonuses: { hpRegenPerSec: 9, hpPct: 0.08 },
+    },
+    {
+      id: 'b',
+      name: 'Lõi Chiến Ý',
+      tag: 'Cân Bằng',
+      description: '+9% Sát thương & +8 Giáp',
+      bonuses: { damagePct: 0.09, defenseFlat: 8 },
+    },
+  ],
+  acc_cursed_seal: [
+    {
+      id: 'a',
+      name: 'Ấn Diệt Hồi',
+      tag: 'Khắc Chế',
+      description: '+18% Chống hồi máu & +8% ST Kỹ Năng',
+      bonuses: { antiHealPct: 0.18, skillDmgPct: 0.08 },
+    },
+    {
+      id: 'b',
+      name: 'Ấn Bảo Hộ',
+      tag: 'Cân Bằng',
+      description: '+12% HP tối đa & +8 Giáp',
+      bonuses: { hpPct: 0.12, defenseFlat: 8 },
+    },
+  ],
+  acc_armor_breaker: [
+    {
+      id: 'a',
+      name: 'Mũi Khoan Hủy Giáp',
+      tag: 'Phá Tanker',
+      description: '+16% Xuyên giáp & +6% Sát thương',
+      bonuses: { armorPiercePct: 0.16, damagePct: 0.06 },
+    },
+    {
+      id: 'b',
+      name: 'Mũi Khoan Linh Hoạt',
+      tag: 'Cân Bằng',
+      description: '-18% CD Dash & +6% Tốc độ',
+      bonuses: { dashCdrPct: 0.18, speedPct: 0.06 },
+    },
+  ],
+  acc_assassin_dagger: [
+    {
+      id: 'a',
+      name: 'Đoản Kiếm Tử Thần',
+      tag: 'Kết Liễu',
+      description: '+14% ST Kết liễu (<45% HP) & +5% Chí mạng',
+      bonuses: { executeDmgPct: 0.14, critRatePct: 0.05 },
+    },
+    {
+      id: 'b',
+      name: 'Lưỡi Dao Bóng Đêm',
+      tag: 'Cân Bằng',
+      description: '+12 Giáp & -10% CD Dash',
+      bonuses: { defenseFlat: 12, dashCdrPct: 0.10 },
+    },
+  ],
+  acc_arcane_orb: [
+    {
+      id: 'a',
+      name: 'Cầu Pháp Tối Cổ',
+      tag: 'Bộc Phá Chiêu',
+      description: '+12% ST Kỹ Năng & -7% Hồi chiêu',
+      bonuses: { skillDmgPct: 0.12, cooldownReductionPct: 0.07 },
+    },
+    {
+      id: 'b',
+      name: 'Cầu Sinh Lực',
+      tag: 'Cân Bằng',
+      description: '+13% HP tối đa & +4 HP/giây',
+      bonuses: { hpPct: 0.13, hpRegenPerSec: 4 },
+    },
+  ],
+  acc_war_horn: [
+    {
+      id: 'a',
+      name: 'Hiệu Lệnh Khai Chiến',
+      tag: 'Nộ Sớm',
+      description: '+15 Nộ đầu Round & +12% Tích Nộ',
+      bonuses: { startingRage: 15, rageGainPct: 0.12 },
+    },
+    {
+      id: 'b',
+      name: 'Tù Và Kiên Cường',
+      tag: 'Cân Bằng',
+      description: '-18% Khống chế & +8 Giáp',
+      bonuses: { statusResistPct: 0.18, defenseFlat: 8 },
+    },
+  ],
+  acc_revive_charm: [
+    {
+      id: 'a',
+      name: 'Phục Sinh Hoàng Kim',
+      tag: 'Siêu Hồi Sinh',
+      description: '+12% HP khi hồi sinh & +6% HP tối đa',
+      bonuses: { reviveHpBonus: 0.12, hpPct: 0.06 },
+    },
+    {
+      id: 'b',
+      name: 'Bùa Phản Công',
+      tag: 'Cân Bằng',
+      description: '+8% Sát thương & +8 Giáp',
+      bonuses: { damagePct: 0.08, defenseFlat: 8 },
+    },
+  ],
+  acc_breaker_belt: [
+    {
+      id: 'a',
+      name: 'Đai Đột Phá',
+      tag: 'Phá Thế Đỉnh',
+      description: 'Giảm thêm 10% Nộ Burst & +15% ST Burst',
+      bonuses: { burstCostReductionPct: 0.10, burstDmgBonus: 0.15 },
+    },
+    {
+      id: 'b',
+      name: 'Đai Thiết Lực',
+      tag: 'Cân Bằng',
+      description: '+12% Sát thương bù trừ & +6 Giáp',
+      bonuses: { damagePct: 0.12, defenseFlat: 6 },
+    },
+  ],
+  acc_synergy_bond: [
+    {
+      id: 'a',
+      name: 'Cộng Hưởng Vương Giả',
+      tag: 'Siêu Công',
+      description: '+8% Sát thương & +6% ST Kỹ Năng',
+      bonuses: { damagePct: 0.08, skillDmgPct: 0.06 },
+    },
+    {
+      id: 'b',
+      name: 'Cộng Hưởng Bất Diệt',
+      tag: 'Siêu Thủ',
+      description: '+10% HP tối đa & +10 Giáp',
+      bonuses: { hpPct: 0.10, defenseFlat: 10 },
+    },
+  ],
+};
+
+export function getAccessoryBreakthroughBranches(
+  accId: string
+): [import('./types').AccessoryBreakthroughDef, import('./types').AccessoryBreakthroughDef] | null {
+  return ACCESSORY_BREAKTHROUGHS[accId] || null;
+}
+
+export function getAccessoryBreakthrough(
+  accId: string,
+  branchId?: string | null
+): import('./types').AccessoryBreakthroughDef | null {
+  if (branchId !== 'a' && branchId !== 'b') return null;
+  const pair = ACCESSORY_BREAKTHROUGHS[accId];
+  if (!pair) return null;
+  return pair.find((b) => b.id === branchId) || null;
 }
 
 export function getAccessoryById(id: string): AccessoryDef | undefined {
@@ -589,7 +1157,8 @@ export const MAX_CHARACTER_LEVEL = 3;
 export function getCharacterUpgradeCost(char: CharacterDef, currentLevel: number): number {
   const lvl = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.floor(currentLevel)));
   const basePrice = char.price > 0 ? char.price : 360;
-  return lvl <= 1 ? Math.round(basePrice * 0.55) : Math.round(basePrice * 0.95);
+  const baseCost = lvl <= 1 ? Math.round(basePrice * 0.55) : Math.round(basePrice * 0.95);
+  return baseCost * 3;
 }
 
 export function getCharacterLevelScale(level: number): {
@@ -1031,6 +1600,54 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       title: 'Đệ Nhất Đại Pháo Sendai',
       objectives: [
         { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 8 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  monve: {
+    lv2: {
+      title: 'Vũng Độc Hợp Nhất',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 28 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Mãng Xà Độc Đế',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 16500 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  eniugnstra: {
+    lv2: {
+      title: 'Bản Năng Khát Máu',
+      objectives: [
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 14 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Huyết Thú Bất Diệt',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 18 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  nohnmacguns: {
+    lv2: {
+      title: 'Thợ Săn Bóng Tối',
+      objectives: [
+        { key: 'critsLanded', label: 'Đòn Chí mạng', target: 30 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Chúa Tể Bóng Đêm',
+      objectives: [
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 20 },
         { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
       ],
     },

@@ -152,6 +152,26 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'ryu', reason: 'Counter Nộ phản thẳng tia Granite Blast và lao chém áp sát ngắt tích lực.' },
     { targetId: 'kensei', reason: 'Tại Rừng Ma Thuật & Đỉnh Tuyết tăng +10% toàn chỉ số vượt trội giao tranh tay đôi.' },
   ],
+  spiderman: [
+    { targetId: 'steve', reason: 'Đu tơ vượt tháp Block và Nộ C2 đập vỡ ném thẳng Platform nghiền nát phòng tuyến.' },
+    { targetId: 'boomer', reason: 'Giác Quan Nhện, tốc độ cao và đu tơ né hoàn toàn bom nổ từ xa.' },
+    { targetId: 'doraemon', reason: 'Màng tơ trói buộc và Loạt Tơ Ép Tường phá Block khóa chặt khả năng chạy trốn.' },
+  ],
+  monve: [
+    { targetId: 'baoc', reason: 'Vũng độc hợp nhất phủ rộng mặt đất và hiệu ứng chao đảo tím khắc chế mục tiêu chậm nặng.' },
+    { targetId: 'xi_beo', reason: 'Mây độc liên tục và chiêu Nuốt Chửng phá vỡ nhịp hồi phục của Xị Béo.' },
+    { targetId: 'bo_chien_binh', reason: 'Chui đất né Beam Sữa và rải hố độc buộc Bò Chiến Binh phải rời thế đứng.' },
+  ],
+  eniugnstra: [
+    { targetId: 'seraphina', reason: 'C3 khóa Burst 2s và dồn đàn dơi hút máu áp đảo trước khi Hana kịp hồi.' },
+    { targetId: 'monve', reason: 'Khiên Khát Máu giảm ảnh hưởng rút máu độc và C1 lao xa vượt qua vũng độc của Monve.' },
+    { targetId: 'chronos', reason: 'Đỉa huyết kéo lại gần & khóa di chuyển 0.4s (+0.2s trên không) cắt đứt nhịp bay lượn.' },
+  ],
+  nohnmacguns: [
+    { targetId: 'boomer', reason: 'Ẩn thân né đạn phép lẫn vật lý, kết hợp Phân Thây tự nhắm hạ gục nhanh mục tiêu máu mỏng.' },
+    { targetId: 'doraemon', reason: 'Sát Khí giảm 50% chỉ số và tốc độ vô hạn áp sát vượt trội khả năng cấu rỉa.' },
+    { targetId: 'baoc', reason: 'Bền bỉ trước sát thương vật lý và gọi đàn bóng trong Lãnh Địa Chúa Tể áp đảo hoàn toàn.' },
+  ],
 };
 
 export function getCounterRelation(attackerId: string, defenderId: string): CounterRelation {

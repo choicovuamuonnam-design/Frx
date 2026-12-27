@@ -77,6 +77,13 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
               list: ACHIEVEMENTS.filter((a) => a.category === 'online'),
             },
             {
+              key: 'tower',
+              label: 'Leo Tháp 10 Tầng',
+              icon: <Trophy className="w-5 h-5 text-amber-300" />,
+              accent: 'text-amber-300',
+              list: ACHIEVEMENTS.filter((a) => a.category === 'tower'),
+            },
+            {
               key: 'expert_perfect',
               label: 'Nhóm Hoàn Hảo (Expert & Raid)',
               icon: <ShieldCheck className="w-5 h-5 text-sky-400" />,

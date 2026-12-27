@@ -27,7 +27,18 @@ import {
   computeSlipFactor,
   SharedPhysicsEnv,
 } from './systems/physics';
-import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById, getCharacterLevelScale } from './shopData';
+import {
+  ACHIEVEMENTS,
+  MAX_ACCESSORY_LEVEL,
+  getAccessoryBonusScale,
+  getAccessoryBreakthrough,
+  getAccessoryById,
+  getAccessoryWeaknessScale,
+  getBreakerBeltReductionPct,
+  getCharacterLevelScale,
+  getReviveHpRatioForLevel,
+  resolveAccessorySynergy,
+} from './shopData';
 import { ComboHighlightRecorder } from './comboHighlight';
 import {
   TOWER_ROUND_TIME_SEC,
@@ -205,6 +216,8 @@ export class GameEngine {
   private fighters: FighterEntity[];
   private zones: GroundZone[] = [];
   private minions: MinionEntity[] = [];
+  private eniClawSlashHits = new Map<number, Set<number>>();
+  private currentInputDown = false;
   private isTowerCoopOnline = false;
   private isTowerMonsterFloor = false;
   private towerTotalMonsters = 10;
@@ -310,8 +323,10 @@ export class GameEngine {
   } | null = null;
 
   private rafId: number | null = null;
+  private bgTickTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
   private lastTimestamp = 0;
+  private lastBgTickPerf = 0;
   private simAccum = 0;
   private avgFrameDt = 1 / 60;
   private hudEmitAccum = 0;
@@ -817,6 +832,7 @@ export class GameEngine {
     let dmgMult = 1;
     let spdMult = 1;
     let defMult = 1;
+    let defFlat = 0;
     let hpMult = 1;
     let critAdd = 0;
     let cdr = 1;
@@ -833,6 +849,10 @@ export class GameEngine {
     let executeDmgPct = 0;
     let skillDmgPct = 0;
     let startingRage = 0;
+    let reviveChargesPerRound = 0;
+    let reviveHpRatio = 0.3;
+    let burstCostReductionPct = 0;
+    let burstDmgMult = 1;
 
     // Resolve single non-stackable character skin & clamp primary buff [1%..15%]
     let resolvedSkin: CharacterSkinDef | null = null;
@@ -848,7 +868,7 @@ export class GameEngine {
         }
       }
     }
-    if (resolvedSkin) {
+    if (resolvedSkin && !this.config.weeklyChallengeFairRules) {
       for (const entry of getResolvedSkinBuffs(resolvedSkin)) {
         const buffVal = entry.value;
         switch (entry.stat) {
@@ -888,15 +908,23 @@ export class GameEngine {
       this.config.accessoryLevels ||
       this.saveData.accessoryLevels ||
       {};
-    for (const accId of accessoryIds) {
+    const breakthroughsMap =
+      this.config.teamFighters?.[index]?.accessoryBreakthroughs ||
+      this.config.accessoryBreakthroughs ||
+      this.saveData.accessoryBreakthroughs ||
+      {};
+    const effectiveAccessoryIds = this.config.weeklyChallengeFairRules ? [] : accessoryIds;
+    for (const accId of effectiveAccessoryIds) {
       const acc = getAccessoryById(accId);
       if (!acc) continue;
-      const lvl = Math.max(1, Math.min(10, Math.floor(Number(levelsMap[accId]) || 1)));
+      const lvl = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(Number(levelsMap[accId]) || 1)));
       const scale = getAccessoryBonusScale(lvl);
-      // Positive strengths scale with accessory level; negative trade-off penalties stay flat (1.0x)
-      const val = (v?: number) => (v ? (v > 0 ? v * scale : v) : 0);
+      const weakScale = getAccessoryWeaknessScale(lvl);
+      // Strengths scale strongly (1.0x -> 2.35x); weaknesses scale lightly (1.0x -> 1.45x).
+      const val = (v?: number) => (v ? (v > 0 ? v * scale : v * weakScale) : 0);
       if (acc.bonuses.damagePct) dmgMult += val(acc.bonuses.damagePct);
       if (acc.bonuses.speedPct) spdMult += val(acc.bonuses.speedPct);
+      if (acc.bonuses.defenseFlat) defFlat += val(acc.bonuses.defenseFlat);
       if (acc.bonuses.defensePct) defMult += val(acc.bonuses.defensePct);
       if (acc.bonuses.hpPct) hpMult += val(acc.bonuses.hpPct);
       if (acc.bonuses.critRatePct) critAdd += val(acc.bonuses.critRatePct);
@@ -914,7 +942,64 @@ export class GameEngine {
       if (acc.bonuses.executeDmgPct) executeDmgPct += val(acc.bonuses.executeDmgPct);
       if (acc.bonuses.skillDmgPct) skillDmgPct += val(acc.bonuses.skillDmgPct);
       if (acc.bonuses.startingRage) startingRage += val(acc.bonuses.startingRage);
+      if (acc.bonuses.reviveChargesPerRound) {
+        reviveChargesPerRound += Math.max(1, Math.floor(acc.bonuses.reviveChargesPerRound));
+        reviveHpRatio = Math.max(reviveHpRatio, getReviveHpRatioForLevel(lvl));
+      }
+      if (acc.bonuses.burstCostReductionPct) {
+        burstCostReductionPct += getBreakerBeltReductionPct(lvl);
+        burstDmgMult = Math.min(burstDmgMult, 0.72);
+      }
+      // Lv.10 Accessory Breakthrough branch bonuses
+      if (lvl >= MAX_ACCESSORY_LEVEL) {
+        const bt = getAccessoryBreakthrough(accId, breakthroughsMap[accId]);
+        if (bt) {
+          const b = bt.bonuses;
+          if (b.damagePct) dmgMult += b.damagePct;
+          if (b.speedPct) spdMult += b.speedPct;
+          if (b.defenseFlat) defFlat += b.defenseFlat;
+          if (b.hpPct) hpMult += b.hpPct;
+          if (b.critRatePct) critAdd += b.critRatePct;
+          if (b.critDamagePct) critDamageBonus += b.critDamagePct;
+          if (b.cooldownReductionPct) cdr -= b.cooldownReductionPct;
+          if (b.rageGainPct) rageMult += b.rageGainPct;
+          if (b.statusResistPct) resist -= b.statusResistPct;
+          if (b.lifestealPct) lifestealPct += b.lifestealPct;
+          if (b.jumpPct) jumpMult += b.jumpPct;
+          if (b.dashCdrPct) dashCdr -= b.dashCdrPct;
+          if (b.thornReflectPct) thornReflectPct += b.thornReflectPct;
+          if (b.hpRegenPerSec) hpRegenPerSec += b.hpRegenPerSec;
+          if (b.antiHealPct) antiHealPct += b.antiHealPct;
+          if (b.armorPiercePct) armorPiercePct += b.armorPiercePct;
+          if (b.executeDmgPct) executeDmgPct += b.executeDmgPct;
+          if (b.skillDmgPct) skillDmgPct += b.skillDmgPct;
+          if (b.startingRage) startingRage += b.startingRage;
+          if (b.reviveHpBonus) reviveHpRatio += b.reviveHpBonus;
+          if (b.burstCostReductionPct) burstCostReductionPct += b.burstCostReductionPct;
+          if (b.burstDmgBonus) burstDmgMult += b.burstDmgBonus;
+        }
+      }
     }
+    const pairSynergy = resolveAccessorySynergy(effectiveAccessoryIds);
+    if (pairSynergy) {
+      if (pairSynergy.damagePct) dmgMult += pairSynergy.damagePct;
+      if (pairSynergy.defenseFlat) defFlat += pairSynergy.defenseFlat;
+      if (pairSynergy.defensePct) defMult += pairSynergy.defensePct;
+      if (pairSynergy.hpPct) hpMult += pairSynergy.hpPct;
+      if (pairSynergy.speedPct) spdMult += pairSynergy.speedPct;
+      if (pairSynergy.critRatePct) critAdd += pairSynergy.critRatePct;
+      if (pairSynergy.cooldownReductionPct) cdr -= pairSynergy.cooldownReductionPct;
+      if (pairSynergy.hpRegenPerSec) hpRegenPerSec += pairSynergy.hpRegenPerSec;
+      if (pairSynergy.statusResistPct) resist -= pairSynergy.statusResistPct;
+      if (pairSynergy.reviveHpBonus) reviveHpRatio += pairSynergy.reviveHpBonus;
+      if (pairSynergy.burstCostExtraPct) {
+        burstCostReductionPct += pairSynergy.burstCostExtraPct;
+        burstDmgMult = Math.max(burstDmgMult, 0.9);
+      }
+    }
+    burstCostReductionPct = Math.min(0.7, burstCostReductionPct);
+    const burstCostMult = Math.max(0.3, 1 - burstCostReductionPct);
+    reviveHpRatio = Math.max(0.25, Math.min(0.65, reviveHpRatio));
     hpMult = Math.max(0.4, hpMult);
     dmgMult = Math.max(0.4, dmgMult);
     defMult = Math.max(0.3, defMult);
@@ -922,11 +1007,12 @@ export class GameEngine {
     jumpMult = Math.max(0.65, jumpMult);
     rageMult = Math.max(0.3, rageMult);
 
-    const rawLevel =
-      this.config.teamFighters?.[index]?.characterLevel ??
-      (index === 0 ? this.config.p1CharacterLevel : this.config.p2CharacterLevel) ??
-      (index === 0 ? this.config.characterLevels?.[def.id] : undefined) ??
-      1;
+    const rawLevel = this.config.weeklyChallengeFairRules
+      ? 1
+      : this.config.teamFighters?.[index]?.characterLevel ??
+        (index === 0 ? this.config.p1CharacterLevel : this.config.p2CharacterLevel) ??
+        (index === 0 ? this.config.characterLevels?.[def.id] : undefined) ??
+        1;
     const charScale = getCharacterLevelScale(rawLevel);
     hpMult *= charScale.hpMult;
     dmgMult *= charScale.dmgMult;
@@ -960,13 +1046,19 @@ export class GameEngine {
       critAdd += def.stats.critRate * 0.1;
     }
 
-    // Tower Mode Easy Raid Boss (Floors 5 & 10)
+    // Spider-Man Passive: speed, reflex & balance (lower dash CD, stronger CC resistance)
+    if (def.id === 'spiderman') {
+      dashCdr *= 0.8;
+      resist *= 0.72;
+    }
+
+    // Tower Mode Normal Raid Boss (Floors 5 & 10)
     if (isBossChar && this.config.isTowerEasyBoss) {
-      hpMult *= 0.42;
-      dmgMult *= 0.58;
-      spdMult *= 0.85;
-      cdr *= 1.25;
-      resist = Math.max(resist, 0.9);
+      if (this.config.mode !== 'boss') {
+        hpMult *= RAID_BALANCE.OFFLINE_HP_BY_DIFFICULTY.normal / def.stats.hp;
+        dmgMult *= RAID_BALANCE.OFFLINE_DMG_BY_DIFFICULTY.normal;
+        cdr *= RAID_BALANCE.OFFLINE_CD_BY_DIFFICULTY.normal;
+      }
     }
 
     if (isBossPlayer) {
@@ -1109,7 +1201,7 @@ export class GameEngine {
       hp: startHp,
       delayedHp: startHp,
       baseDamage: def.stats.damage * dmgMult,
-      baseDefense: def.stats.defense * defMult,
+      baseDefense: Math.max(0, def.stats.defense * defMult + defFlat),
       baseSpeed: def.stats.speed * spdMult,
       critRate: Math.min(0.75, def.stats.critRate + critAdd),
       jumpForce: def.stats.jumpForce * jumpMult,
@@ -1350,6 +1442,12 @@ export class GameEngine {
       aceBreathCastId: 0,
       burstUsedThisRound: false,
       burstFxTimer: 0,
+      burstCooldown: 0,
+      reviveChargesPerRound,
+      reviveChargesLeft: reviveChargesPerRound,
+      reviveHpRatio,
+      burstCostMult,
+      burstDmgMult,
       jbSlashTimer: 0,
       jbSlamTimer: 0,
       jbSlamTicks: 0,
@@ -1365,6 +1463,67 @@ export class GameEngine {
       jbCounterTimer: 0,
       jbBleedTimer: 0,
       jbBleedDps: 0,
+      spiderWebTrapTimer: 0,
+      spiderWallPinTimer: 0,
+      spiderSwingTimer: 0,
+      spiderSwingAnchorX: 0,
+      spiderSwingAnchorY: 0,
+      spiderBarrageTimer: 0,
+      spiderBuffTimer: 0,
+      spiderMaxTimer: 0,
+      spiderMaxStep: 0,
+      spiderMaxTargetIdx: -1,
+      spiderMaxCastId: 0,
+      gravC1Phase: 0,
+      gravC1Charge: 0,
+      gravC1Timer: 0,
+      gravC1CastId: 0,
+      gravC1PullHitDone: false,
+      gravDistortTimer: 0,
+      gravDistortMax: 0.78,
+      gravC2Active: false,
+      gravC2HoldTime: 0,
+      gravC2FireTimer: 0,
+      gravC2CastId: 0,
+      gravC3BeamTimer: 0,
+      monvePoisonScreenTimer: 0,
+      monveCloudTimer: 0,
+      monveCloudTick: 0,
+      monveDevouredByIdx: -1,
+      monveDevourTimer: 0,
+      monveDevourTargetIdx: -1,
+      monveBurrowTimer: 0,
+      monveBurrowTargetX: 0,
+      monveBurrowCastId: 0,
+      monveVolleyRemaining: 0,
+      monveVolleyTimer: 0,
+      monveVolleyCastId: 0,
+      monveVolleyMissedCount: 0,
+      eniShield: 0,
+      eniGrabTimer: 0,
+      eniGrabTargetIdx: -1,
+      eniGrabTick: 0,
+      eniGrabCastId: 0,
+      eniClawTimer: 0,
+      eniClawRemaining: 0,
+      eniClawAimGround: false,
+      eniClawCastId: 0,
+      eniBurstLockTimer: 0,
+      eniLeechOrbsTimer: 0,
+      eniLeechOrbsTick: 0,
+      eniLeechOrbsOwnerIdx: -1,
+      eniLeechOrbsCastId: 0,
+      nohnFearTimer: 0,
+      nohnStealthCritReady: false,
+      nohnMutilateTimer: 0,
+      nohnMutilateTick: 0,
+      nohnMutilateRemaining: 0,
+      nohnMutilateTargetIdx: -1,
+      nohnMutilateCastId: 0,
+      nohnDomainTimer: 0,
+      nohnShadowArmyCount: 0,
+      nohnShadowArmy: [],
+      nohnLastKilledSoul: null,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -1449,12 +1608,18 @@ export class GameEngine {
       window.addEventListener('keydown', this.input.handleKeyDown);
       window.addEventListener('keyup', this.input.handleKeyUp);
       window.addEventListener('blur', this.handleWindowBlur);
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
       soundEngine.playMusic(this.isBossFight ? 'boss' : 'battle');
     }
     this.emitHud();
     this.lastTimestamp = 0;
+    this.lastBgTickPerf = 0;
     this.avgFrameDt = 1 / 60;
-    this.rafId = requestAnimationFrame(this.loop);
+    if (!this.isDemo && typeof document !== 'undefined' && document.hidden) {
+      this.startBackgroundTicker();
+    } else {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
   }
 
   public stepDemo(dt: number, w: number, h: number): HudSnapshot {
@@ -1658,6 +1823,29 @@ export class GameEngine {
       p2.facing = -1;
       this.applyDamage(p2, p1, 45, 'basic', 'physical', -150, -60, false, 0, false);
       return;
+    }
+    if (this.previewCharId === 'graviton') {
+      if (this.previewSlot === 0) {
+        p2.x = p1.x + 150;
+        p1.gravC1Phase = 2;
+        p1.gravC1Charge = this.previewRage ? 1.0 : 0.6;
+        p1.gravC1Timer = 0.5;
+        p1.gravC1PullHitDone = false;
+        p1.gravC1CastId = ++this.skillCastSeq;
+        p1.gravDistortTimer = 0.78;
+        p1.gravDistortMax = 0.78;
+        this.pool.spawnFloatingText(p1.x, p1.y - 108, 'ĐIỂM KỲ DỊ (HÚT & NỔ)!', '#C084FC', true, 1.1);
+        return;
+      }
+      if (this.previewSlot === 1) {
+        p2.x = p1.x + 260;
+        p1.gravC2Active = true;
+        p1.gravC2HoldTime = 0;
+        p1.gravC2FireTimer = 0.05;
+        p1.gravC2CastId = ++this.skillCastSeq;
+        this.pool.spawnFloatingText(p1.x, p1.y - 118, 'CẦU TRỌNG LỰC (MẢNH VỠ)!', '#A855F7', true, 1.1);
+        return;
+      }
     }
     this.dispatchCharacterSkill(p1, p2, this.previewCharId, this.previewSlot, 1.0, ++this.skillCastSeq);
   }
@@ -1957,6 +2145,10 @@ export class GameEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this.bgTickTimer !== null) {
+      clearTimeout(this.bgTickTimer);
+      this.bgTickTimer = null;
+    }
     if (this.serverTickTimer !== null) {
       clearTimeout(this.serverTickTimer);
       this.serverTickTimer = null;
@@ -1965,11 +2157,65 @@ export class GameEngine {
       window.removeEventListener('keydown', this.input.handleKeyDown);
       window.removeEventListener('keyup', this.input.handleKeyUp);
       window.removeEventListener('blur', this.handleWindowBlur);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      }
     }
   }
 
   private handleWindowBlur = (): void => {
     this.input.clearKeys();
+  };
+
+  private stopBackgroundTicker(): void {
+    if (this.bgTickTimer !== null) {
+      clearTimeout(this.bgTickTimer);
+      this.bgTickTimer = null;
+    }
+    this.lastBgTickPerf = 0;
+  }
+
+  private startBackgroundTicker(): void {
+    if (this.destroyed || this.isHeadless || this.isDemo || this.bgTickTimer !== null) return;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.lastTimestamp = 0;
+    this.lastBgTickPerf = performance.now();
+    const TICK_MS = 1000 / 60;
+    const bgStep = () => {
+      if (this.destroyed) {
+        this.bgTickTimer = null;
+        return;
+      }
+      if (typeof document !== 'undefined' && !document.hidden) {
+        this.stopBackgroundTicker();
+        this.lastTimestamp = 0;
+        this.rafId = requestAnimationFrame(this.loop);
+        return;
+      }
+      const now = performance.now();
+      const rawDt = this.lastBgTickPerf > 0 ? (now - this.lastBgTickPerf) / 1000 : TICK_MS / 1000;
+      this.lastBgTickPerf = now;
+      this.stepSimulation(rawDt);
+      this.bgTickTimer = setTimeout(bgStep, TICK_MS);
+    };
+    this.bgTickTimer = setTimeout(bgStep, TICK_MS);
+  }
+
+  private handleVisibilityChange = (): void => {
+    if (this.destroyed || this.isHeadless || this.isDemo) return;
+    if (document.hidden) {
+      this.input.clearKeys();
+      this.startBackgroundTicker();
+    } else {
+      this.stopBackgroundTicker();
+      this.lastTimestamp = 0;
+      if (this.rafId === null) {
+        this.rafId = requestAnimationFrame(this.loop);
+      }
+    }
   };
 
   public setPaused(p: boolean): void {
@@ -2168,56 +2414,57 @@ export class GameEngine {
     this.playSfx(`finisher:${payload.kind}`);
   }
 
+  /**
+   * Advances simulation strictly at fixed 60Hz real-time regardless of display FPS
+   * (30Hz, 60Hz, 120Hz, 144Hz, 240Hz, or throttled background tabs).
+   */
+  private stepSimulation(rawDt: number): void {
+    if (this.paused || this.destroyed) return;
+    const FIXED_DT = 1 / 60;
+    const MAX_FRAME_DT = 0.2;
+    const MAX_STEPS_PER_TICK = 12;
+    const safeDt = Number.isFinite(rawDt) ? Math.min(MAX_FRAME_DT, Math.max(0, rawDt)) : 0;
+    if (safeDt <= 0) return;
+
+    this.avgFrameDt = this.avgFrameDt * 0.9 + Math.min(0.05, Math.max(0.004, safeDt)) * 0.1;
+
+    try {
+      this.simAccum += safeDt;
+      let steps = 0;
+      while (this.simAccum >= FIXED_DT && steps < MAX_STEPS_PER_TICK) {
+        this.update(FIXED_DT);
+        this.simAccum -= FIXED_DT;
+        steps += 1;
+      }
+      if (steps >= MAX_STEPS_PER_TICK && this.simAccum > FIXED_DT) {
+        this.simAccum = FIXED_DT;
+      }
+      if (steps > 0 && this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
+        this.hostSnapshotAccum = 0;
+        this.onHostSnapshot(this.exportNetSnapshot());
+      }
+    } catch (err) {
+      console.error('GameEngine step recovered:', err);
+    }
+  }
+
   private loop = (timestamp: number): void => {
     if (this.destroyed) return;
-    if (document.hidden) {
-      this.lastTimestamp = 0;
-      this.simAccum = 0;
-      this.rafId = requestAnimationFrame(this.loop);
+    if (!this.isDemo && typeof document !== 'undefined' && document.hidden) {
+      this.rafId = null;
+      this.startBackgroundTicker();
       return;
     }
     if (this.lastTimestamp <= 0) {
       this.lastTimestamp = timestamp;
-      this.simAccum = 0;
       this.rafId = requestAnimationFrame(this.loop);
       return;
     }
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
     this.lastTimestamp = timestamp;
-    if (!Number.isFinite(rawDt) || rawDt < 0 || rawDt > 0.25) {
-      this.simAccum = 0;
-      this.rafId = requestAnimationFrame(this.loop);
-      return;
-    }
-    const FIXED_DT = 1 / 60;
-    this.avgFrameDt = this.avgFrameDt * 0.9 + Math.min(0.05, Math.max(0.004, rawDt)) * 0.1;
 
     try {
-      if (!this.paused) {
-        if (this.isOnlineGuest) {
-          const dt = Math.min(0.025, Math.max(0.001, rawDt));
-          this.update(dt);
-        } else {
-          // Fixed 60Hz timestep: only step twice on genuine steady ~30fps displays,
-          // never burst 2x speed on momentary hitches at 60Hz+!
-          const maxSteps = this.avgFrameDt > 0.026 ? 2 : 1;
-          const clampedDt = Math.min(maxSteps === 2 ? 0.04 : 0.025, rawDt);
-          this.simAccum += clampedDt;
-          let steps = 0;
-          while (this.simAccum >= FIXED_DT && steps < maxSteps) {
-            this.update(FIXED_DT);
-            this.simAccum -= FIXED_DT;
-            steps += 1;
-          }
-          if (this.simAccum > FIXED_DT) {
-            this.simAccum = maxSteps === 1 ? 0 : FIXED_DT * 0.25;
-          }
-          if (steps > 0 && this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
-            this.hostSnapshotAccum = 0;
-            this.onHostSnapshot(this.exportNetSnapshot());
-          }
-        }
-      }
+      this.stepSimulation(rawDt);
       this.render();
     } catch (err) {
       console.error('GameEngine frame recovered:', err);
@@ -2285,7 +2532,7 @@ export class GameEngine {
           ticketsEarned: entryTickets,
           coinBreakdown: [
             {
-              label: `Thưởng Raid Boss Co-op (${sharePct}% sát thương, trần 4.000 Xu)`,
+              label: `Thưởng Raid Boss Co-op (chia đều ${sharePct}%, tổng 12.000 Xu)`,
               amount: localEntry.coinsAwarded,
             },
           ],
@@ -2455,6 +2702,7 @@ export class GameEngine {
         aceBreathTimer: r2(f.aceBreathTimer),
         burstUsedThisRound: f.burstUsedThisRound,
         burstFxTimer: r2(f.burstFxTimer),
+        burstCooldown: r2(f.burstCooldown),
         jbSlashTimer: r2(f.jbSlashTimer),
         jbSlamTimer: r2(f.jbSlamTimer),
         jbVineTimer: r2(f.jbVineTimer),
@@ -2462,6 +2710,34 @@ export class GameEngine {
         jbVineTargetY: Math.round(f.jbVineTargetY),
         jbTreeTimer: r2(f.jbTreeTimer),
         jbCounterTimer: r2(f.jbCounterTimer),
+        spiderWebTrapTimer: r2(f.spiderWebTrapTimer),
+        spiderWallPinTimer: r2(f.spiderWallPinTimer),
+        spiderSwingTimer: r2(f.spiderSwingTimer),
+        spiderSwingAnchorX: Math.round(f.spiderSwingAnchorX),
+        spiderSwingAnchorY: Math.round(f.spiderSwingAnchorY),
+        spiderBarrageTimer: r2(f.spiderBarrageTimer),
+        spiderBuffTimer: r2(f.spiderBuffTimer),
+        spiderMaxTimer: r2(f.spiderMaxTimer),
+        gravC1Phase: f.gravC1Phase,
+        gravC1Charge: r2(f.gravC1Charge),
+        gravDistortTimer: r2(f.gravDistortTimer),
+        gravC2Active: f.gravC2Active,
+        gravC2HoldTime: r2(f.gravC2HoldTime),
+        gravC3BeamTimer: r2(f.gravC3BeamTimer),
+        monvePoisonScreenTimer: r2(f.monvePoisonScreenTimer),
+        monveCloudTimer: r2(f.monveCloudTimer),
+        monveDevouredByIdx: f.monveDevouredByIdx,
+        monveDevourTimer: r2(f.monveDevourTimer),
+        monveBurrowTimer: r2(f.monveBurrowTimer),
+        eniShield: Math.round(f.eniShield),
+        eniGrabTimer: r2(f.eniGrabTimer),
+        eniClawTimer: r2(f.eniClawTimer),
+        eniBurstLockTimer: r2(f.eniBurstLockTimer),
+        eniLeechOrbsTimer: r2(f.eniLeechOrbsTimer),
+        nohnFearTimer: r2(f.nohnFearTimer),
+        nohnDomainTimer: r2(f.nohnDomainTimer),
+        nohnShadowArmyCount: f.nohnShadowArmyCount,
+        nohnMutilateTimer: r2(f.nohnMutilateTimer),
         strangeIllusion:
           f.strangeIllusionTimer > 0
             ? {
@@ -2544,6 +2820,7 @@ export class GameEngine {
         maxLife: r2(z.maxLife),
         color: z.color,
         isUltimate: z.isUltimate,
+        wallSide: z.wallSide,
       })),
       minions: this.minions.map((m) => ({
         id: m.id,
@@ -2696,6 +2973,7 @@ export class GameEngine {
     if (nf.aceBreathTimer) out.aceBreathTimer = nf.aceBreathTimer;
     if (nf.burstUsedThisRound) out.burstUsedThisRound = true;
     if (nf.burstFxTimer) out.burstFxTimer = nf.burstFxTimer;
+    if (nf.burstCooldown) out.burstCooldown = nf.burstCooldown;
     if (nf.jbSlashTimer) out.jbSlashTimer = nf.jbSlashTimer;
     if (nf.jbSlamTimer) out.jbSlamTimer = nf.jbSlamTimer;
     if (nf.jbVineTimer) out.jbVineTimer = nf.jbVineTimer;
@@ -2703,6 +2981,42 @@ export class GameEngine {
     if (nf.jbVineTargetY !== undefined) out.jbVineTargetY = nf.jbVineTargetY;
     if (nf.jbTreeTimer) out.jbTreeTimer = nf.jbTreeTimer;
     if (nf.jbCounterTimer) out.jbCounterTimer = nf.jbCounterTimer;
+    if (nf.spiderWebTrapTimer) out.spiderWebTrapTimer = nf.spiderWebTrapTimer;
+    if (nf.spiderWallPinTimer) out.spiderWallPinTimer = nf.spiderWallPinTimer;
+    if (nf.spiderSwingTimer) {
+      out.spiderSwingTimer = nf.spiderSwingTimer;
+      out.spiderSwingAnchorX = nf.spiderSwingAnchorX;
+      out.spiderSwingAnchorY = nf.spiderSwingAnchorY;
+    }
+    if (nf.spiderBarrageTimer) out.spiderBarrageTimer = nf.spiderBarrageTimer;
+    if (nf.spiderBuffTimer) out.spiderBuffTimer = nf.spiderBuffTimer;
+    if (nf.spiderMaxTimer) out.spiderMaxTimer = nf.spiderMaxTimer;
+    if (nf.gravC1Phase) {
+      out.gravC1Phase = nf.gravC1Phase;
+      if (nf.gravC1Charge) out.gravC1Charge = nf.gravC1Charge;
+    }
+    if (nf.gravDistortTimer) out.gravDistortTimer = nf.gravDistortTimer;
+    if (nf.gravC2Active) {
+      out.gravC2Active = true;
+      if (nf.gravC2HoldTime) out.gravC2HoldTime = nf.gravC2HoldTime;
+    }
+    if (nf.gravC3BeamTimer) out.gravC3BeamTimer = nf.gravC3BeamTimer;
+    if (nf.monvePoisonScreenTimer) out.monvePoisonScreenTimer = nf.monvePoisonScreenTimer;
+    if (nf.monveCloudTimer) out.monveCloudTimer = nf.monveCloudTimer;
+    if (nf.monveDevouredByIdx !== undefined && nf.monveDevouredByIdx >= 0) {
+      out.monveDevouredByIdx = nf.monveDevouredByIdx;
+    }
+    if (nf.monveDevourTimer) out.monveDevourTimer = nf.monveDevourTimer;
+    if (nf.monveBurrowTimer) out.monveBurrowTimer = nf.monveBurrowTimer;
+    if (nf.eniShield) out.eniShield = nf.eniShield;
+    if (nf.eniGrabTimer) out.eniGrabTimer = nf.eniGrabTimer;
+    if (nf.eniClawTimer) out.eniClawTimer = nf.eniClawTimer;
+    if (nf.eniBurstLockTimer) out.eniBurstLockTimer = nf.eniBurstLockTimer;
+    if (nf.eniLeechOrbsTimer) out.eniLeechOrbsTimer = nf.eniLeechOrbsTimer;
+    if (nf.nohnFearTimer) out.nohnFearTimer = nf.nohnFearTimer;
+    if (nf.nohnDomainTimer) out.nohnDomainTimer = nf.nohnDomainTimer;
+    if (nf.nohnShadowArmyCount) out.nohnShadowArmyCount = nf.nohnShadowArmyCount;
+    if (nf.nohnMutilateTimer) out.nohnMutilateTimer = nf.nohnMutilateTimer;
     if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
     if (nf.activeBeam) out.activeBeam = nf.activeBeam;
     if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -3121,6 +3435,7 @@ export class GameEngine {
       f.aceBreathTimer = nf.aceBreathTimer ?? 0;
       f.burstUsedThisRound = Boolean(nf.burstUsedThisRound);
       f.burstFxTimer = nf.burstFxTimer ?? 0;
+      f.burstCooldown = nf.burstCooldown ?? 0;
       f.jbSlashTimer = nf.jbSlashTimer ?? 0;
       f.jbSlamTimer = nf.jbSlamTimer ?? 0;
       f.jbVineTimer = nf.jbVineTimer ?? 0;
@@ -3128,6 +3443,34 @@ export class GameEngine {
       f.jbVineTargetY = nf.jbVineTargetY ?? 0;
       f.jbTreeTimer = nf.jbTreeTimer ?? 0;
       f.jbCounterTimer = nf.jbCounterTimer ?? 0;
+      f.spiderWebTrapTimer = nf.spiderWebTrapTimer ?? 0;
+      f.spiderWallPinTimer = nf.spiderWallPinTimer ?? 0;
+      f.spiderSwingTimer = nf.spiderSwingTimer ?? 0;
+      f.spiderSwingAnchorX = nf.spiderSwingAnchorX ?? 0;
+      f.spiderSwingAnchorY = nf.spiderSwingAnchorY ?? 0;
+      f.spiderBarrageTimer = nf.spiderBarrageTimer ?? 0;
+      f.spiderBuffTimer = nf.spiderBuffTimer ?? 0;
+      f.spiderMaxTimer = nf.spiderMaxTimer ?? 0;
+      f.gravC1Phase = nf.gravC1Phase ?? 0;
+      f.gravC1Charge = nf.gravC1Charge ?? 0;
+      f.gravDistortTimer = nf.gravDistortTimer ?? 0;
+      f.gravC2Active = Boolean(nf.gravC2Active);
+      f.gravC2HoldTime = nf.gravC2HoldTime ?? 0;
+      f.gravC3BeamTimer = nf.gravC3BeamTimer ?? 0;
+      f.monvePoisonScreenTimer = nf.monvePoisonScreenTimer ?? 0;
+      f.monveCloudTimer = nf.monveCloudTimer ?? 0;
+      f.monveDevouredByIdx = nf.monveDevouredByIdx ?? -1;
+      f.monveDevourTimer = nf.monveDevourTimer ?? 0;
+      f.monveBurrowTimer = nf.monveBurrowTimer ?? 0;
+      f.eniShield = nf.eniShield ?? 0;
+      f.eniGrabTimer = nf.eniGrabTimer ?? 0;
+      f.eniClawTimer = nf.eniClawTimer ?? 0;
+      f.eniBurstLockTimer = nf.eniBurstLockTimer ?? 0;
+      f.eniLeechOrbsTimer = nf.eniLeechOrbsTimer ?? 0;
+      f.nohnFearTimer = nf.nohnFearTimer ?? 0;
+      f.nohnDomainTimer = nf.nohnDomainTimer ?? 0;
+      f.nohnShadowArmyCount = nf.nohnShadowArmyCount ?? 0;
+      f.nohnMutilateTimer = nf.nohnMutilateTimer ?? 0;
       f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
       f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
       f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
@@ -3218,6 +3561,7 @@ export class GameEngine {
       damagePerTick: 0,
       color: nz.color,
       isUltimate: nz.isUltimate,
+      wallSide: nz.wallSide,
     }));
 
     // Reconstruct minions smoothly and track velocity for frame-by-frame interpolation
@@ -4375,19 +4719,16 @@ export class GameEngine {
       }
     }
 
-    // Universal Passive Regen (10 HP/s for Tower players, 30 HP/s for Boss/Raid players, 15 HP/s for Boss, 1 HP/s otherwise, + hpRegenPerSec)
+    // Universal Passive Regen: 6 HP/s for all playable characters (Spider-Man 10 HP/s, Rage C1 14 HP/s; Raid Boss 15 HP/s)
     if (f.hp > 0 && !f.isDowned && f.hp < f.maxHp && f.timeStopTimer <= 0) {
-      const isTowerPlayer = Boolean(
-        (this.config.towerFloor || this.isTowerCoopOnline) && !this.isDemo && f.team === 0
-      );
       const baseRegen =
         f.def.id === RAID_BOSS_ID
           ? 15
-          : isTowerPlayer
-            ? 10
-            : this.isBossFight && f.team === 0
-              ? 30
-              : 1;
+          : f.def.id === 'spiderman'
+            ? f.spiderBuffTimer > 0
+              ? 14
+              : 10
+            : 6;
       this.applyHeal(f, dt * (baseRegen + f.hpRegenPerSec) * (f.regenBoostMult || 1));
     }
 
@@ -5179,11 +5520,717 @@ export class GameEngine {
       }
     }
 
-    // Burst shockwave visual timer & Jungle Boy active skill timers / bleed DoT
+    // Burst shockwave visual & 5s cooldown timers & Jungle Boy active skill timers / bleed DoT
     if (f.burstFxTimer > 0) f.burstFxTimer = Math.max(0, f.burstFxTimer - dt);
+    if (f.burstCooldown > 0) f.burstCooldown = Math.max(0, f.burstCooldown - dt);
     if (f.jbSlashTimer > 0) f.jbSlashTimer = Math.max(0, f.jbSlashTimer - dt);
     if (f.jbVineTimer > 0) f.jbVineTimer = Math.max(0, f.jbVineTimer - dt);
     if (f.jbCounterTimer > 0) f.jbCounterTimer = Math.max(0, f.jbCounterTimer - dt);
+    if (f.spiderWebTrapTimer > 0) f.spiderWebTrapTimer = Math.max(0, f.spiderWebTrapTimer - dt);
+    if (f.spiderWallPinTimer > 0) {
+      f.spiderWallPinTimer = Math.max(0, f.spiderWallPinTimer - dt);
+      // Keep victim pinned tightly against nearest arena wall while webbed!
+      const pinWallX = f.x < this.map.worldWidth * 0.5 ? 58 : this.map.worldWidth - 58;
+      f.x = pinWallX;
+      f.vx = 0;
+      f.vy = Math.min(f.vy, 0);
+    }
+    if (f.spiderSwingTimer > 0) {
+      f.spiderSwingTimer = Math.max(0, f.spiderSwingTimer - dt);
+      // Graceful pendulum lift & silk trail during active C2 web swing
+      if (f.def.id === 'spiderman' && !f.grounded && Math.abs(f.vx) > 350 && f.spiderSwingTimer > 0.1) {
+        f.vy -= 520 * dt;
+        if (this.settings.combatEffects && Math.random() < 0.55) {
+          const isVenom = f.skinDef?.id === 'skin_spiderman_venom';
+          this.pool.spawnParticle(
+            f.x - f.facing * 12 + (Math.random() - 0.5) * 14,
+            f.y - 46 + (Math.random() - 0.5) * 18,
+            -f.vx * 0.12,
+            (Math.random() - 0.5) * 40,
+            isVenom ? 4.5 : 3.2,
+            isVenom ? '#C084FC' : '#F8FAFC',
+            0.22,
+            'spark',
+            0
+          );
+        }
+      }
+    }
+    if (f.spiderBarrageTimer > 0) f.spiderBarrageTimer = Math.max(0, f.spiderBarrageTimer - dt);
+    if (f.spiderBuffTimer > 0) f.spiderBuffTimer = Math.max(0, f.spiderBuffTimer - dt);
+
+    // Graviton Rework Active Mechanics & Timers
+    if (f.gravDistortTimer > 0) f.gravDistortTimer = Math.max(0, f.gravDistortTimer - dt);
+    if (f.gravC3BeamTimer > 0) f.gravC3BeamTimer = Math.max(0, f.gravC3BeamTimer - dt);
+
+    // ===== MONVE Active Timers & Sequences =====
+    if (f.monvePoisonScreenTimer > 0) {
+      f.monvePoisonScreenTimer = Math.max(0, f.monvePoisonScreenTimer - dt);
+    }
+    if (f.monveCloudTimer > 0 && f.hp > 0) {
+      f.monveCloudTimer = Math.max(0, f.monveCloudTimer - dt);
+      f.monveCloudTick -= dt;
+      if (this.settings.combatEffects && Math.random() < 0.55) {
+        this.pool.spawnParticle(
+          f.x + (Math.random() - 0.5) * 140,
+          f.y - 26 - Math.random() * 58,
+          (Math.random() - 0.5) * 40,
+          -25 - Math.random() * 35,
+          6 + Math.random() * 5,
+          Math.random() < 0.5 ? '#A855F7' : '#7E22CE',
+          0.36,
+          'smoke',
+          0
+        );
+      }
+      if (f.monveCloudTick <= 0) {
+        f.monveCloudTick = 0.36;
+        const cloudDmg = f.isRageActive ? 16 : 11;
+        for (const e of this.getEnemies(f, true)) {
+          if (e.hp <= 0 || e.monveDevouredByIdx === f.index) continue;
+          const dist = Math.hypot(e.x - f.x, (e.y - 44) - (f.y - 44));
+          if (dist <= (f.isRageActive ? 132 : 108)) {
+            this.applyDamage(f, e, cloudDmg, 'monve_devour_cloud', 'shadow', 0, -35, false, 0, false, false, 0);
+            e.poisonTimer = Math.max(e.poisonTimer, 2.2);
+            e.poisonDps = Math.max(e.poisonDps || 0, (f.isRageActive ? 14 : 10) * 4.65);
+            e.monvePoisonScreenTimer = Math.min(2.0, Math.max(e.monvePoisonScreenTimer, 1.8));
+          }
+        }
+      }
+    }
+    // Monve C1 rapid-fire venom volley
+    if (f.monveVolleyRemaining > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.monveVolleyTimer -= dt;
+      if (f.monveVolleyTimer <= 0) {
+        f.monveVolleyTimer = f.isRageActive ? 0.075 : 0.095;
+        f.monveVolleyRemaining -= 1;
+        const target = this.getNearestEnemy(f);
+        const dirToTgt = target ? Math.atan2(target.y - 44 - (f.y - 52), target.x - f.x) : f.facing === 1 ? 0 : Math.PI;
+        const spread = (Math.random() - 0.5) * 0.22;
+        const spd = f.isRageActive ? 880 : 780;
+        const dmgScale = (f.isRageActive ? 1.25 : 1.0) * (f.baseDamage / 45);
+        this.pool.spawnProjectile({
+          id: this.nextUid('mv_ball'),
+          ownerIndex: f.index,
+          skillId: 'monve_venom_volley',
+          castId: f.monveVolleyCastId,
+          element: 'shadow',
+          x: f.x + f.facing * 26,
+          y: f.y - 52,
+          vx: Math.cos(dirToTgt + spread) * spd,
+          vy: Math.sin(dirToTgt + spread) * spd,
+          radius: 13,
+          damage: (f.isRageActive ? 15 : 16) * dmgScale,
+          knockbackX: Math.sign(Math.cos(dirToTgt)) * 110,
+          knockbackY: -65,
+          life: 0.95,
+          maxLife: 0.95,
+          color: '#A855F7',
+          kind: 'monve_venom_ball',
+          gravity: 110,
+          bounces: 0,
+          piercing: false,
+          angle: dirToTgt + spread,
+          poisonDuration: 2.4,
+          isVenomC12: true,
+        });
+      }
+    }
+    // Monve C2 devour hold & directional spit (max 1.0s, clamped safely inside map bounds)
+    if (f.monveDevourTimer > 0) {
+      f.monveDevourTimer = Math.max(0, f.monveDevourTimer - dt);
+      const victim = f.monveDevourTargetIdx >= 0 ? this.fighters[f.monveDevourTargetIdx] : undefined;
+      const shouldSpit =
+        f.monveDevourTimer <= 0 || f.hp <= 0 || f.stunTimer > 0 || f.freezeTimer > 0 || !victim || victim.hp <= 0;
+      if (victim && victim.monveDevouredByIdx === f.index) {
+        if (!shouldSpit) {
+          victim.x = Math.max(52, Math.min(this.map.worldWidth - 52, f.x + f.facing * 22));
+          victim.y = f.y - 10;
+          victim.vx = 0;
+          victim.vy = 0;
+          victim.invulnTimer = Math.max(victim.invulnTimer, 0.1);
+        } else {
+          victim.monveDevouredByIdx = -1;
+          f.monveDevourTargetIdx = -1;
+          f.monveDevourTimer = 0;
+          // Spit in any input direction, clamped safely so never thrown outside the map
+          let sx = inp.right ? 1 : inp.left ? -1 : f.facing;
+          let sy = inp.up ? -1 : inp.down ? 0.35 : -0.45;
+          const mag = Math.max(1, Math.hypot(sx, sy));
+          sx /= mag;
+          sy /= mag;
+          const spitSpd = f.isRageActive ? 820 : 690;
+          victim.x = Math.max(56, Math.min(this.map.worldWidth - 56, f.x + sx * 48));
+          victim.y = Math.min(this.map.groundY - 12, Math.max(96, f.y - 26 + sy * 18));
+          victim.vx = sx * spitSpd;
+          victim.vy = Math.min(-180, sy * spitSpd);
+          victim.grounded = false;
+          victim.stunTimer = Math.max(victim.stunTimer, 0.45 * victim.statusResistFactor);
+          victim.monvePoisonScreenTimer = Math.min(2.0, Math.max(victim.monvePoisonScreenTimer, 1.85));
+          victim.poisonTimer = Math.max(victim.poisonTimer, 2.8);
+          victim.poisonDps = Math.max(victim.poisonDps || 0, (f.isRageActive ? 14 : 10) * 4.65);
+          if (f.hp > 0) {
+            const spitDmgScale = (f.isRageActive ? 1.25 : 1.0) * (f.baseDamage / 45);
+            this.applyDamage(f, victim, 38 * spitDmgScale, 'monve_devour_cloud', 'shadow', sx * 220, -140, false, 0.35, false, false, 0);
+          }
+          this.playSfx('heavy');
+          this.triggerShake(6.5, 0.16);
+          this.pool.spawnBurst(f.x + f.facing * 26, f.y - 44, 16, '#C084FC', 80, 260, 4, 8, 0.38, this.settings.graphicsQuality, 'smoke');
+          this.pool.spawnFloatingText(victim.x, victim.y - 98, 'PHUN ĐỘC!', '#E879F9', true, 1.12);
+          if (f.hp > 0) {
+            f.monveCloudTimer = Math.max(f.monveCloudTimer, f.isRageActive ? 5.6 : 4.2);
+            f.monveCloudTick = 0.05;
+            this.spawnMonvePoisonPool(f, victim.x, this.map.groundY, 68, 4.6, true, sx * 90);
+          }
+        }
+      } else if (shouldSpit) {
+        f.monveDevourTargetIdx = -1;
+        f.monveDevourTimer = 0;
+        if (f.hp > 0) {
+          f.monveCloudTimer = Math.max(f.monveCloudTimer, f.isRageActive ? 5.6 : 4.2);
+          f.monveCloudTick = 0.05;
+        }
+      }
+    }
+    // Monve C3 ground burrow -> pop up & summon 3 serpent heads targeting enemy
+    if (f.monveBurrowTimer > 0 && f.hp > 0) {
+      f.monveBurrowTimer = Math.max(0, f.monveBurrowTimer - dt);
+      f.invulnTimer = Math.max(f.invulnTimer, 0.12);
+      const stepT = Math.min(1, dt * 11);
+      f.x += (f.monveBurrowTargetX - f.x) * stepT;
+      f.x = Math.max(52, Math.min(this.map.worldWidth - 52, f.x));
+      f.y = this.map.groundY;
+      f.vx = 0;
+      f.vy = 0;
+      if (this.settings.combatEffects && Math.random() < 0.7) {
+        this.pool.spawnParticle(f.x + (Math.random() - 0.5) * 34, this.map.groundY - 4, (Math.random() - 0.5) * 80, -90, 5, '#9333EA', 0.28, 'smoke', 200);
+      }
+      if (f.monveBurrowTimer <= 0) {
+        f.vy = -560;
+        f.grounded = false;
+        this.playSfx('explosion');
+        this.triggerShake(7, 0.18);
+        this.pool.spawnBurst(f.x, this.map.groundY - 10, 18, '#A855F7', 70, 240, 4, 9, 0.36, this.settings.graphicsQuality, 'smoke');
+        this.spawnMonvePoisonPool(f, f.x, this.map.groundY, f.isRageActive ? 88 : 68, 4.8, false, 0);
+        const tgt = this.getNearestEnemy(f);
+        const dmgScale = (f.isRageActive ? 1.25 : 1.0) * (f.baseDamage / 45);
+        for (let k = -1; k <= 1; k++) {
+          const sx = f.x + k * 28;
+          const sy = f.y - 72 - Math.abs(k) * 14;
+          const baseAng = tgt ? Math.atan2(tgt.y - 44 - sy, tgt.x - sx) : f.facing === 1 ? -0.2 : Math.PI + 0.2;
+          this.pool.spawnProjectile({
+            id: this.nextUid('mv_serp'),
+            ownerIndex: f.index,
+            skillId: 'monve_serpent_strike',
+            castId: f.monveBurrowCastId,
+            element: 'shadow',
+            x: sx,
+            y: sy,
+            vx: Math.cos(baseAng + k * 0.18) * 680,
+            vy: Math.sin(baseAng + k * 0.18) * 680 - 120,
+            radius: 17,
+            damage: 38 * dmgScale,
+            knockbackX: Math.sign(Math.cos(baseAng)) * 220,
+            knockbackY: -220,
+            life: 1.4,
+            maxLife: 1.4,
+            color: '#E879F9',
+            kind: 'monve_serpent_head',
+            gravity: 0,
+            bounces: 0,
+            piercing: false,
+            angle: baseAng,
+            aimGround: false,
+            targetIdx: tgt ? tgt.index : -1,
+            explodeRadius: f.isRageActive ? 86 : 68,
+            stunDuration: 0.4,
+            poisonDuration: 2.5,
+          });
+        }
+        this.pool.spawnFloatingText(f.x, f.y - 118, 'MÃNG XÀ TRỖI DẬY!', '#E879F9', true, 1.15);
+      }
+    }
+
+    // ===== ENIUGNSTRA Active Timers & Sequences =====
+    if (f.eniBurstLockTimer > 0) {
+      f.eniBurstLockTimer = Math.max(0, f.eniBurstLockTimer - dt);
+    }
+    // Eniugnstra C1 neck-grab + bat barrage healing & knockaway
+    if (f.eniGrabTimer > 0 && f.hp > 0) {
+      f.eniGrabTimer = Math.max(0, f.eniGrabTimer - dt);
+      f.eniGrabTick -= dt;
+      const victim = f.eniGrabTargetIdx >= 0 ? this.fighters[f.eniGrabTargetIdx] : undefined;
+      if (victim && victim.hp > 0) {
+        victim.x = Math.max(54, Math.min(this.map.worldWidth - 54, f.x + f.facing * 44));
+        victim.y = Math.min(this.map.groundY - 12, f.y - 16);
+        victim.vx = 0;
+        victim.vy = 0;
+        victim.stunTimer = Math.max(victim.stunTimer, 0.25);
+        f.vx = 0;
+        if (f.eniGrabTick <= 0) {
+          f.eniGrabTick = 0.14;
+          const dmgScale = (f.isRageActive ? 1.25 : 1.0) * (f.baseDamage / 45);
+          this.applyDamage(f, victim, 24 * dmgScale, 'eni_blood_lunge', 'shadow', 0, 0, false, 0.25, false, false, f.eniGrabCastId);
+          this.applyHeal(f, f.maxHp * 0.015);
+          if (this.settings.combatEffects) {
+            this.pool.spawnProjectile({
+              id: this.nextUid('eni_bat'),
+              ownerIndex: f.index,
+              skillId: 'eni_blood_lunge',
+              castId: f.eniGrabCastId,
+              element: 'shadow',
+              x: victim.x + (Math.random() - 0.5) * 44,
+              y: victim.y - 52 + (Math.random() - 0.5) * 32,
+              vx: (f.x - victim.x) * 4 + (Math.random() - 0.5) * 140,
+              vy: -90 + (Math.random() - 0.5) * 120,
+              radius: 9,
+              damage: 0,
+              knockbackX: 0,
+              knockbackY: 0,
+              life: 0.36,
+              maxLife: 0.36,
+              color: '#F43F5E',
+              kind: 'eni_bat',
+              gravity: 0,
+              bounces: 0,
+              piercing: true,
+              angle: 0,
+              targetIdx: f.index,
+            });
+          }
+        }
+        if (f.eniGrabTimer <= 0) {
+          // Final knockaway
+          victim.vx = f.facing * (f.isRageActive ? 740 : 620);
+          victim.vy = -340;
+          victim.grounded = false;
+          this.pool.spawnBurst(victim.x, victim.y - 44, 16, '#DC2626', 80, 260, 4, 8, 0.35, this.settings.graphicsQuality, 'spark');
+          this.pool.spawnFloatingText(victim.x, victim.y - 104, 'HẤT VĂNG!', '#FB7185', true, 1.1);
+          f.eniGrabTargetIdx = -1;
+        }
+      } else {
+        f.eniGrabTimer = 0;
+        f.eniGrabTargetIdx = -1;
+      }
+    }
+    // Eniugnstra C2 6 beast-claw slashes
+    if (f.eniClawRemaining > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.eniClawTimer -= dt;
+      if (f.eniClawTimer <= 0) {
+        f.eniClawTimer = f.isRageActive ? 0.05 : 0.065;
+        f.eniClawRemaining -= 1;
+        const tgt = this.getNearestEnemy(f);
+        const dmgScale = (f.isRageActive ? 1.25 : 1.0) * (f.baseDamage / 45);
+        const idx = 5 - f.eniClawRemaining;
+        let ang: number;
+        if (f.eniClawAimGround) {
+          ang = f.facing === 1 ? 0.48 + (idx - 2.5) * 0.09 : Math.PI - 0.48 - (idx - 2.5) * 0.09;
+        } else {
+          const base = tgt ? Math.atan2(tgt.y - 44 - (f.y - 48), tgt.x - f.x) : f.facing === 1 ? 0 : Math.PI;
+          ang = base + (idx - 2.5) * 0.14;
+        }
+        const spd = f.isRageActive ? 980 : 860;
+        this.pool.spawnProjectile({
+          id: this.nextUid('eni_claw'),
+          ownerIndex: f.index,
+          skillId: 'eni_crimson_claws',
+          castId: f.eniClawCastId,
+          element: 'physical',
+          x: f.x + f.facing * 26,
+          y: f.y - 50 + (idx % 3 - 1) * 10,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          radius: 16,
+          damage: 10 * dmgScale,
+          knockbackX: f.facing * 180,
+          knockbackY: -60,
+          life: 0.72,
+          maxLife: 0.72,
+          color: '#F43F5E',
+          kind: 'eni_claw_slash',
+          gravity: 0,
+          bounces: 0,
+          piercing: false,
+          angle: ang,
+          aimGround: f.eniClawAimGround,
+        });
+      }
+    }
+    // Eniugnstra C3 5 orbiting crimson orbs attacking hit victim
+    if (f.eniLeechOrbsTimer > 0 && f.hp > 0) {
+      f.eniLeechOrbsTimer = Math.max(0, f.eniLeechOrbsTimer - dt);
+      f.eniLeechOrbsTick -= dt;
+      if (f.eniLeechOrbsTick <= 0 && f.eniLeechOrbsOwnerIdx >= 0) {
+        f.eniLeechOrbsTick = 0.24;
+        const owner = this.fighters[f.eniLeechOrbsOwnerIdx];
+        if (owner && owner.hp > 0) {
+          const dmgScale = (owner.isRageActive ? 1.25 : 1.0) * (owner.baseDamage / 45);
+          this.applyDamage(owner, f, 14 * dmgScale, 'eni_blood_leech', 'shadow', 0, -25, false, 0.08, false, false, f.eniLeechOrbsCastId);
+          this.applyHeal(owner, 14);
+        }
+      }
+      if (f.eniLeechOrbsTimer <= 0) {
+        f.eniLeechOrbsOwnerIdx = -1;
+      }
+    }
+
+    // Nohnmacguns timers: Stealth immunity, Fear debuff, Monarch's Domain, and C3 auto-aim Mutilate flurry
+    if (f.def.id === 'nohnmacguns' && f.invisTimer > 0) {
+      f.stunTimer = 0;
+      f.freezeTimer = 0;
+      f.rootTimer = 0;
+    }
+    if (f.nohnFearTimer > 0) {
+      f.nohnFearTimer = Math.max(0, f.nohnFearTimer - dt);
+    }
+    if (f.nohnDomainTimer > 0) {
+      f.nohnDomainTimer = Math.max(0, f.nohnDomainTimer - dt);
+    }
+    if (f.nohnMutilateTimer > 0) {
+      f.nohnMutilateTimer = Math.max(0, f.nohnMutilateTimer - dt);
+    }
+    if (f.nohnMutilateRemaining > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.nohnMutilateTick -= dt;
+      if (f.nohnMutilateTick <= 0) {
+        f.nohnMutilateTick = 0.085;
+        f.nohnMutilateRemaining -= 1;
+        let target = f.nohnMutilateTargetIdx >= 0 ? this.fighters[f.nohnMutilateTargetIdx] : undefined;
+        if (!target || target.hp <= 0 || target.team === f.team) {
+          target = this.getNearestEnemy(f) ?? undefined;
+        }
+        if (target && target.hp > 0) {
+          const side = f.nohnMutilateRemaining % 2 === 0 ? 1 : -1;
+          f.x = Math.max(54, Math.min(this.map.worldWidth - 54, target.x + side * 34));
+          f.y = target.y;
+          f.facing = side === 1 ? -1 : 1;
+          f.vx = 0;
+          f.vy = Math.min(0, f.vy);
+          const dmgScale = (f.isRageActive ? 1.25 : 1.0) * (f.baseDamage / 50);
+          const isFinal = f.nohnMutilateRemaining === 0;
+          this.applyDamage(
+            f,
+            target,
+            (isFinal ? 72 : 48) * dmgScale,
+            'nohn_mutilate',
+            'physical',
+            f.facing * (isFinal ? 260 : 55),
+            isFinal ? -180 : -30,
+            true,
+            isFinal ? 0.45 : 0.14,
+            isFinal,
+            false,
+            f.nohnMutilateCastId
+          );
+          this.playSfx('slash');
+          this.pool.spawnBurst(target.x, target.y - 46, isFinal ? 12 : 6, '#67E8F9', 80, 260, 2.5, 6, 0.24, this.settings.graphicsQuality, 'spark');
+        } else {
+          f.nohnMutilateRemaining = 0;
+        }
+      }
+    }
+
+    // Graviton C1 Phase 2: 0.5s Palm Singularity pull + stun + screen distortion, then expanding blast!
+    if (f.gravC1Phase === 2 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.gravC1Timer = Math.max(0, f.gravC1Timer - dt);
+      f.gravDistortTimer = Math.max(f.gravDistortTimer, 0.25);
+      f.animState = 'skill';
+      f.vx *= Math.pow(0.02, dt);
+
+      const palmX = f.x + f.facing * 42;
+      const palmY = f.y - 50;
+      const charge = Math.max(0, Math.min(1, f.gravC1Charge));
+      const isRage = f.isRageActive;
+      const maxMapRange = this.map.worldWidth * 0.7;
+      const pullRadius = maxMapRange;
+      const explodeRadius = maxMapRange;
+
+      // Ambient inward distortion sparks
+      if (this.settings.combatEffects && Math.random() < 0.7) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 40 + Math.random() * Math.min(pullRadius * 0.55, 360);
+        this.pool.spawnParticle(
+          palmX + Math.cos(ang) * dist,
+          palmY + Math.sin(ang) * dist,
+          -Math.cos(ang) * 260,
+          -Math.sin(ang) * 260,
+          3.2,
+          Math.random() < 0.5 ? '#C084FC' : '#38BDF8',
+          0.22,
+          'spark',
+          0
+        );
+      }
+
+      // Pull enemies toward the palm singularity and apply ~0.5s stun
+      for (const e of this.getEnemies(f, true)) {
+        if (e.megumiShadowTimer > 0) continue;
+        const dx = palmX - e.x;
+        const dy = palmY - (e.y - 44);
+        const dist = Math.hypot(dx, dy);
+        if (dist <= pullRadius) {
+          const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, pullRadius)));
+          const pullScale = 1 - distRatio * 0.55;
+          const pullStrength = (dist > 34 ? 1450 : 260) * (1 + charge * 0.35) * pullScale;
+          const nx = dist > 1 ? dx / dist : 0;
+          const ny = dist > 1 ? dy / dist : 0;
+          e.vx += nx * pullStrength * dt;
+          e.vy += ny * pullStrength * 0.65 * dt;
+          if (!f.gravC1PullHitDone && e.infinityTimer <= 0 && !e.isBlocking) {
+            e.stunTimer = Math.max(e.stunTimer, 0.55 * e.statusResistFactor);
+          }
+        }
+      }
+      for (const m of this.minions) {
+        if (!this.isEnemyMinion(f, m)) continue;
+        const dx = palmX - m.x;
+        const dy = palmY - (m.y - 26);
+        const dist = Math.hypot(dx, dy);
+        if (dist <= pullRadius) {
+          const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, pullRadius)));
+          const nx = dist > 1 ? dx / dist : 0;
+          m.vx += nx * 1200 * (1 - distRatio * 0.55) * dt;
+          if (!f.gravC1PullHitDone) {
+            m.stunTimer = Math.max(m.stunTimer || 0, 0.55);
+          }
+        }
+      }
+      if (!f.gravC1PullHitDone) {
+        f.gravC1PullHitDone = true;
+        this.playSfx('teleport');
+        this.triggerShake(5 + charge * 4, 0.16);
+      }
+
+      // Detonate after 0.5s pull phase!
+      if (f.gravC1Timer <= 0) {
+        f.gravC1Phase = 0;
+        f.gravC1PullHitDone = false;
+        f.gravDistortTimer = 0.42;
+        f.gravDistortMax = 0.78;
+        const dmgScale = f.baseDamage / 45;
+        const blastDmg = (78 + charge * 62) * (isRage ? 1.2 : 1.0) * dmgScale;
+        const kbX = 480 + charge * 260;
+        const kbY = -300 - charge * 170;
+
+        this.playSfx('explosion');
+        this.triggerShake(11 + charge * 8, 0.34);
+        this.screenFlashAlpha = Math.max(this.screenFlashAlpha, 0.38 + charge * 0.22);
+        this.screenFlashColor = '#A855F7';
+        const visualExplodeRadius = Math.min(explodeRadius, (isRage ? 300 : 260) + charge * 180);
+        this.pool.spawnExplosion(palmX, palmY, visualExplodeRadius, '#A855F7', this.settings.graphicsQuality);
+        this.pool.spawnBurst(
+          palmX,
+          palmY,
+          Math.round(18 + charge * 18),
+          '#E879F9',
+          140,
+          360 + charge * 160,
+          4,
+          8,
+          0.42,
+          this.settings.graphicsQuality,
+          'spark',
+          0
+        );
+        this.pool.spawnFloatingText(
+          palmX,
+          palmY - 46,
+          charge >= 0.85 ? 'SIÊU NỔ KỲ DỊ!' : 'BÙNG NỔ KỲ DỊ!',
+          '#E879F9',
+          true,
+          1.15 + charge * 0.22
+        );
+
+        for (const e of this.getEnemies(f, true)) {
+          if (e.hp <= 0 || e.megumiShadowTimer > 0) continue;
+          const dx = e.x - palmX;
+          const dy = e.y - 44 - palmY;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= explodeRadius) {
+            const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, explodeRadius)));
+            const dmgFalloff = 1 - distRatio * 0.78;
+            const kbFalloff = 1 - distRatio * 0.45;
+            const finalDmg = Math.max(1, blastDmg * dmgFalloff);
+            const dir = e.x >= palmX ? 1 : -1;
+            this.applyDamage(
+              f,
+              e,
+              finalDmg,
+              'grav_hole',
+              'gravity',
+              dir * kbX * kbFalloff,
+              kbY * kbFalloff,
+              charge >= 0.9 && distRatio <= 0.45,
+              (0.4 + charge * 0.2) * (1 - distRatio * 0.4),
+              charge >= 0.5 || isRage,
+              false,
+              f.gravC1CastId || 0
+            );
+          }
+        }
+        for (const m of this.minions) {
+          if (!this.isEnemyMinion(f, m)) continue;
+          const dx = m.x - palmX;
+          const dy = m.y - 26 - palmY;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= explodeRadius) {
+            const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, explodeRadius)));
+            const dmgFalloff = 1 - distRatio * 0.78;
+            const kbFalloff = 1 - distRatio * 0.45;
+            const finalDmg = Math.max(1, blastDmg * dmgFalloff);
+            const dir = m.x >= palmX ? 1 : -1;
+            this.applyDamageToMinion(f, m, finalDmg, 'gravity', dir * kbX * kbFalloff, kbY * kbFalloff, 0.4 * (1 - distRatio * 0.4), false);
+          }
+        }
+        f.gravC1Charge = 0;
+      }
+    }
+
+    // Graviton C2 Active: Overhead Gravity Orb gathering & firing debris shards toward enemy
+    // Can be held indefinitely; after ~3.5s, shards slow down, deal less damage & less stun.
+    if (f.gravC2Active && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.gravC2FireTimer -= dt;
+      const orbX = f.x;
+      const orbY = f.y - 114;
+      const decayProgress = Math.max(0, Math.min(1, (f.gravC2HoldTime - 3.5) / 5.5));
+      const isRage = f.isRageActive;
+
+      if (this.settings.combatEffects && Math.random() < (decayProgress > 0.5 ? 0.22 : 0.42)) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = 34 + Math.random() * 28;
+        this.pool.spawnParticle(
+          orbX + Math.cos(ang) * r,
+          orbY + Math.sin(ang) * r,
+          -Math.cos(ang) * 120,
+          -Math.sin(ang) * 120,
+          2.6,
+          decayProgress > 0.5 ? '#818CF8' : '#C084FC',
+          0.22,
+          'circle',
+          0
+        );
+      }
+
+      if (f.gravC2FireTimer <= 0) {
+        const baseInterval = isRage ? 0.2 : 0.27;
+        const slowInterval = isRage ? 0.62 : 0.8;
+        f.gravC2FireTimer = baseInterval + (slowInterval - baseInterval) * decayProgress;
+
+        const target = this.getNearestEnemy(f);
+        const speed = (isRage ? 920 : 840) * (1 - decayProgress * 0.58);
+        const dmgScale = f.baseDamage / 45;
+        const shardDmg = Math.max(5, Math.round((isRage ? 22 : 18) * (1 - decayProgress * 0.62) * dmgScale));
+        const shardStun = Math.max(0.06, (isRage ? 0.26 : 0.22) * (1 - decayProgress * 0.72));
+
+        let dirX = f.facing;
+        let dirY = 0;
+        if (target && target.hp > 0) {
+          const dx = target.x - orbX;
+          const dy = target.y - 46 - orbY;
+          const dist = Math.max(16, Math.hypot(dx, dy));
+          dirX = dx / dist;
+          dirY = dy / dist;
+          f.facing = target.x >= f.x ? 1 : -1;
+        }
+        const spread = (Math.random() - 0.5) * 0.14;
+        const cosS = Math.cos(spread);
+        const sinS = Math.sin(spread);
+        const vx = (dirX * cosS - dirY * sinS) * speed;
+        const vy = (dirX * sinS + dirY * cosS) * speed;
+
+        this.playSfx('click');
+        this.pool.spawnProjectile({
+          id: `grav_debris_${this.globalTime}_${Math.random()}`,
+          ownerIndex: f.index,
+          skillId: 'grav_invert',
+          castId: f.gravC2CastId || 0,
+          element: 'gravity',
+          x: orbX + (Math.random() - 0.5) * 26,
+          y: orbY + (Math.random() - 0.5) * 18,
+          vx,
+          vy,
+          radius: decayProgress > 0.6 ? 9 : 11,
+          damage: shardDmg,
+          knockbackX: dirX * (95 - decayProgress * 45),
+          knockbackY: -65,
+          life: 1.9,
+          maxLife: 1.9,
+          color: decayProgress > 0.55 ? '#64748B' : isRage ? '#E879F9' : '#A855F7',
+          kind: 'grav_debris',
+          gravity: 160 * decayProgress,
+          bounces: 0,
+          piercing: false,
+          angle: Math.atan2(vy, vx),
+          stunDuration: shardStun,
+        });
+      }
+    }
+
+    // Spider-Man Rage C3: Lưới Tơ Liên Hoàn (Maximum Spider) 5-hit web-dash blitz + slam explosion!
+    if (f.spiderMaxTimer > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.spiderMaxTimer = Math.max(0, f.spiderMaxTimer - dt);
+      const target = this.fighters[f.spiderMaxTargetIdx] || this.getNearestEnemy(f);
+      const elapsed = 1.05 - f.spiderMaxTimer;
+      const step = Math.min(5, Math.floor(elapsed / 0.17) + 1);
+      if (step > f.spiderMaxStep) {
+        f.spiderMaxStep = step;
+        const dmgScale = f.baseDamage / 48;
+        const isVenom = f.skinDef?.id === 'skin_spiderman_venom';
+        const fxCol = isVenom ? '#C084FC' : '#EF4444';
+        if (target && target.hp > 0) {
+          const isFinal = step === 5;
+          const side = step % 2 === 0 ? 1 : -1;
+          f.x = Math.max(58, Math.min(this.map.worldWidth - 58, target.x + side * (isFinal ? 48 : 58)));
+          f.y = isFinal ? target.y : Math.max(120, target.y - (step % 3) * 32);
+          f.facing = target.x >= f.x ? 1 : -1;
+          this.playSfx(isFinal ? 'explosion' : 'slash');
+          this.triggerShake(isFinal ? 13 : 5, isFinal ? 0.28 : 0.12);
+          this.pool.spawnBurst(
+            target.x,
+            target.y - 46,
+            isFinal ? 26 : 9,
+            isFinal ? fxCol : '#F8FAFC',
+            80,
+            isFinal ? 310 : 200,
+            3,
+            isFinal ? 8 : 6,
+            isFinal ? 0.45 : 0.24,
+            this.settings.graphicsQuality,
+            isFinal ? 'shard' : 'spark',
+            120
+          );
+          this.applyDamage(
+            f,
+            target,
+            (isFinal ? 52 : 24) * dmgScale,
+            'spider_web_pin',
+            'physical',
+            f.facing * (isFinal ? 360 : 60),
+            isFinal ? -280 : -60,
+            isFinal,
+            isFinal ? 1.5 : 0.35,
+            true,
+            isFinal,
+            f.spiderMaxCastId || ++this.skillCastSeq
+          );
+          if (isFinal) {
+            target.spiderWebTrapTimer = Math.max(target.spiderWebTrapTimer, 1.5);
+            target.slowTimer = Math.max(target.slowTimer, 2.0);
+            this.pool.spawnFloatingText(
+              target.x,
+              target.y - 122,
+              isVenom ? 'VENOM MAX! PHÁ BLOCK!' : 'MAXIMUM SPIDER! CHOÁNG 1.5s!',
+              fxCol,
+              true,
+              1.28
+            );
+          }
+        }
+      }
+      if (f.spiderMaxTimer <= 0) {
+        f.spiderMaxStep = 0;
+        f.spiderMaxTargetIdx = -1;
+      }
+    }
     if (f.jbBleedTimer > 0 && f.hp > 0) {
       f.jbBleedTimer = Math.max(0, f.jbBleedTimer - dt);
       f.hp = Math.max(1, f.hp - f.jbBleedDps * dt);
@@ -5539,8 +6586,12 @@ export class GameEngine {
       }
     }
 
-    // Burst (custom keybind 'burst' for P1 & P2 & Online — -25% Rage duration while Rage is active, -50% Rage otherwise; 100 dmg + 3s stun!)
-    const canAffordBurst = f.isRageActive ? f.rage >= 25 : f.rage >= 50;
+    // Burst (custom keybind 'burst' for P1 & P2 & Online — reduced cost with Đai Phá Thế!)
+    const burstRageCost = f.isRageActive
+      ? Math.max(10, Math.round(25 * (f.burstCostMult || 1)))
+      : Math.max(15, Math.round(50 * (f.burstCostMult || 1)));
+    const canAffordBurst = f.rage >= burstRageCost && f.burstCooldown <= 0 && f.eniBurstLockTimer <= 0;
+    this.currentInputDown = Boolean(inp.down);
     if (
       f.hp > 0 &&
       f.def.id !== RAID_BOSS_ID &&
@@ -5551,13 +6602,14 @@ export class GameEngine {
       this.triggerBurst(f);
     }
 
-    // Time-stop / Freeze / Stun / Sleep / Strange Aerial Suspension completely disables control
+    // Time-stop / Freeze / Stun / Sleep / Strange Aerial Suspension / Monve Devoured completely disables control
     const incapacitated =
       f.stunTimer > 0 ||
       f.freezeTimer > 0 ||
       f.timeStopTimer > 0 ||
       f.sleepTimer > 0 ||
       f.strangeSuspendedTimer > 0 ||
+      f.monveDevouredByIdx >= 0 ||
       f.hp <= 0;
     if (incapacitated) {
       if (f.def.id === 'seraphina' && f.stunTimer > 0 && f.flyTimer > 0) {
@@ -5582,6 +6634,15 @@ export class GameEngine {
       f.xiBeoBlinkRemaining = 0;
       f.xiBeoSlamActive = false;
       f.xiBeoSlamHitAny = false;
+      if (f.gravC1Phase === 1) {
+        f.gravC1Phase = 0;
+        f.gravC1Charge = 0;
+      }
+      if (f.gravC2Active) {
+        f.gravC2Active = false;
+        f.gravC2HoldTime = 0;
+        f.skillCooldowns[1] = Math.max(f.skillCooldowns[1], f.skillMaxCooldowns[1] * 0.5);
+      }
       f.baocSlamActive = false;
       f.baocSlamHitAny = false;
       f.bananaBallTimer = 0;
@@ -6164,13 +7225,107 @@ export class GameEngine {
       }
     }
 
-    // Blocking (disabled while rooted by grass trap!)
+    // Graviton C1 (Hold up to 1s to charge expanding palm singularity) & C2 (Hold indefinitely overhead debris orb)
+    if (f.def.id === 'graviton') {
+      const canBeginGravC1 =
+        f.gravC1Phase === 0 &&
+        f.skillCooldowns[0] <= 0 &&
+        !f.isBlocking &&
+        f.rollingTimer <= 0 &&
+        (f.actionLockTimer <= 0 || f.canCancelToSkill);
+
+      if (f.gravC1Phase === 1) {
+        f.gravC1Charge = Math.min(1.0, f.gravC1Charge + dt);
+        f.animState = 'skill';
+        f.vx *= Math.pow(0.08, dt);
+        f.gravDistortTimer = Math.max(f.gravDistortTimer, 0.25);
+        f.gravDistortMax = 0.78;
+        const palmX = f.x + f.facing * 42;
+        const palmY = f.y - 50;
+        const chargePullRadius = this.map.worldWidth * 0.7;
+        for (const e of this.getEnemies(f, true)) {
+          if (e.megumiShadowTimer > 0) continue;
+          const dx = palmX - e.x;
+          const dy = palmY - (e.y - 44);
+          const dist = Math.hypot(dx, dy);
+          if (dist <= chargePullRadius && dist > 20) {
+            const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, chargePullRadius)));
+            e.vx += (dx / dist) * 420 * (1 - distRatio * 0.55) * dt;
+          }
+        }
+        if (!inp.skill1 || f.gravC1Charge >= 1.0) {
+          f.gravC1Phase = 2;
+          f.gravC1Timer = 0.5;
+          f.gravC1PullHitDone = false;
+          f.gravDistortTimer = 0.78;
+          f.gravDistortMax = 0.78;
+          f.actionLockTimer = 0.56;
+          f.skillCooldowns[0] = f.skillMaxCooldowns[0];
+          f.skillsUsed += 1;
+          this.pool.spawnFloatingText(
+            f.x,
+            f.y - 112,
+            f.gravC1Charge >= 0.85 ? 'TÍCH TỤ TỐI ĐA!' : 'ĐIỂM KỲ DỊ!',
+            '#C084FC',
+            true,
+            1.08
+          );
+        }
+      } else if (inp.justPressed.skill1 && canBeginGravC1) {
+        if (f.gravC2Active) {
+          f.gravC2Active = false;
+          f.gravC2HoldTime = 0;
+          f.skillCooldowns[1] = f.skillMaxCooldowns[1];
+        }
+        f.canCancelToSkill = false;
+        f.activeHitbox.active = false;
+        f.gravC1Phase = 1;
+        f.gravC1Charge = 0;
+        f.gravC1Timer = 0;
+        f.gravC1PullHitDone = false;
+        f.gravC1CastId = ++this.skillCastSeq;
+        f.gravDistortTimer = 0.35;
+        f.gravDistortMax = 0.78;
+        this.playSfx('teleport');
+      }
+
+      // C2: Indefinite hold overhead gravity orb (allows full movement & jumping!)
+      const canBeginGravC2 =
+        !f.gravC2Active &&
+        f.gravC1Phase === 0 &&
+        f.skillCooldowns[1] <= 0 &&
+        !f.isBlocking &&
+        f.rollingTimer <= 0 &&
+        (f.actionLockTimer <= 0 || f.canCancelToSkill);
+
+      if (f.gravC2Active) {
+        f.gravC2HoldTime += dt;
+        if ((!inp.skill2 && f.gravC2HoldTime >= 0.65) || f.isBlocking) {
+          f.gravC2Active = false;
+          f.gravC2HoldTime = 0;
+          f.skillCooldowns[1] = f.skillMaxCooldowns[1];
+        }
+      } else if (inp.justPressed.skill2 && canBeginGravC2) {
+        f.canCancelToSkill = false;
+        f.activeHitbox.active = false;
+        f.gravC2Active = true;
+        f.gravC2HoldTime = 0;
+        f.gravC2FireTimer = 0.08;
+        f.gravC2CastId = ++this.skillCastSeq;
+        f.skillsUsed += 1;
+        this.playSfx('teleport');
+        this.pool.spawnFloatingText(f.x, f.y - 122, 'CẦU TRỌNG LỰC!', '#A855F7', true, 1.05);
+      }
+    }
+
+    // Blocking (disabled while rooted by grass trap or channeling Graviton C1/C2!)
     f.isBlocking =
       inp.block &&
       f.rootTimer <= 0 &&
       f.actionLockTimer <= 0 &&
       f.rollingTimer <= 0 &&
-      f.milkCharge === 0;
+      f.milkCharge === 0 &&
+      f.gravC1Phase === 0;
 
     // Movement (disabled only when locked, rooted, rolling, blocking, or firing active beam)
     const canMove =
@@ -6486,7 +7641,8 @@ export class GameEngine {
       const wasAirborne = !f.grounded;
       f.facing = dashDir as 1 | -1;
       f.dashTimer = 0.16;
-      f.dashCooldown = Number((1.15 * f.dashCdrFactor).toFixed(2));
+      const baseDashCd = f.def.id === 'nohnmacguns' ? 1.15 * 0.68 : 1.15;
+      f.dashCooldown = Number((baseDashCd * f.dashCdrFactor).toFixed(2));
       f.invulnTimer = 0.18;
       if (f.def.id === 'sukuna') {
         f.sukunaDashComboTimer = 0.65;
@@ -6543,28 +7699,40 @@ export class GameEngine {
       !f.isBlocking &&
       f.rollingTimer <= 0;
     if (canCastSkill) {
+      const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
       let castSkill = false;
       if (
         f.def.id !== 'bo_chien_binh' &&
         f.def.id !== 'ryu' &&
+        f.def.id !== 'graviton' &&
         !bananaGreenLocked &&
         !bananaRageC1Locked &&
         inp.justPressed.skill1 &&
         f.skillCooldowns[0] <= 0
       ) {
-        this.executeSkill(f, opp, 0);
+        this.executeSkill(f, opp, 0, moveDir);
         castSkill = true;
       } else if (
+        f.def.id !== 'graviton' &&
         !bananaGreenLocked &&
         !bananaRageC2Locked &&
         !ryuLocks[1] &&
         inp.justPressed.skill2 &&
         f.skillCooldowns[1] <= 0
       ) {
-        this.executeSkill(f, opp, 1);
+        this.executeSkill(f, opp, 1, moveDir);
         castSkill = true;
       } else if (!ryuLocks[2] && !hakariLocks[2] && inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
-        this.executeSkill(f, opp, 2);
+        if (f.def.id === 'graviton' && f.gravC2Active) {
+          f.gravC2Active = false;
+          f.gravC2HoldTime = 0;
+          f.skillCooldowns[1] = f.skillMaxCooldowns[1];
+        }
+        if (f.def.id === 'graviton' && f.gravC1Phase === 1) {
+          f.gravC1Phase = 0;
+          f.gravC1Charge = 0;
+        }
+        this.executeSkill(f, opp, 2, moveDir);
         castSkill = true;
       }
       if (castSkill && this.isTowerMonsterFloor && f.team === 1 && Math.abs(f.vx) > 260) {
@@ -7104,7 +8272,7 @@ export class GameEngine {
     this.pool.spawnFloatingText(f.x, f.y - 110, 'BEAM SỮA! (KHÓA 3 CHIÊU 5s)', '#38BDF8', true, 1.25);
   }
 
-  private executeSkill(f: FighterEntity, opp: FighterEntity, slot: 0 | 1 | 2): void {
+  private executeSkill(f: FighterEntity, opp: FighterEntity, slot: 0 | 1 | 2, moveDir = 0): void {
     if (f.def.id === 'gojo' && f.isRageActive && f.rageRemaining > 5.0) {
       return;
     }
@@ -7167,7 +8335,7 @@ export class GameEngine {
 
     f.skillCooldowns[slot] = f.skillMaxCooldowns[slot];
     f.skillsUsed += 1;
-    this.dispatchCharacterSkill(f, opp, f.def.id, slot, 1.0, ++this.skillCastSeq);
+    this.dispatchCharacterSkill(f, opp, f.def.id, slot, 1.0, ++this.skillCastSeq, moveDir);
   }
 
   private dispatchCharacterSkill(
@@ -7176,13 +8344,17 @@ export class GameEngine {
     charId: string,
     slot: 0 | 1 | 2,
     extraMult: number,
-    castId: number
+    castId: number,
+    moveDir = 0
   ): void {
     const rage = f.isRageActive;
     const skill = getCharacterById(charId).skills[slot];
     const dmg = skill.damage * extraMult * (rage ? 1.25 : 1.0) * (f.baseDamage / 45);
+    const inputFacing: 1 | -1 =
+      moveDir !== 0 ? (moveDir > 0 ? 1 : -1) : Math.abs(f.vx) > 25 ? (f.vx >= 0 ? 1 : -1) : f.facing;
     const dirToOpp: 1 | -1 = opp.x >= f.x ? 1 : -1;
-    f.facing = dirToOpp;
+    const keepMoveFacing = charId === 'spiderman' && slot === 1 && !rage;
+    f.facing = keepMoveFacing ? inputFacing : dirToOpp;
 
     // Play a unique synthesized sound signature for every single skill cast (and sync online).
     this.playSfx(`skill:${skill.id}:${skill.element}:${rage ? '1' : '0'}`);
@@ -8047,55 +9219,91 @@ export class GameEngine {
         }
         break;
 
-      // 12. GRAVITON (Trọng Lực)
+      // 12. GRAVITON (Trọng Lực - Reworked C1/C2/C3)
       case 'graviton':
         if (slot === 0) {
-          f.actionLockTimer = 0.26;
+          // Direct cast fallback (e.g. Mahoraga copy / skill preview)
+          f.actionLockTimer = 0.56;
+          f.gravC1Phase = 2;
+          f.gravC1Charge = rage ? 0.85 : 0.4;
+          f.gravC1Timer = 0.5;
+          f.gravC1PullHitDone = false;
+          f.gravC1CastId = castId;
+          f.gravDistortTimer = 0.78;
+          f.gravDistortMax = 0.78;
           this.playSfx('teleport');
-          this.zones.push({
-            id: `bhole_${this.globalTime}`,
-            ownerIndex: f.index,
-            kind: 'black_hole',
-            x: (f.x + opp.x) * 0.5,
-            y: this.map.groundY - 55,
-            radius: rage ? 210 : 165,
-            life: rage ? 2.0 : 1.3,
-            maxLife: rage ? 2.0 : 1.3,
-            tickTimer: 0.3,
-            damagePerTick: dmg * 0.25,
-            color: '#8B5CF6',
-            castId,
-          });
+          this.pool.spawnFloatingText(f.x, f.y - 110, 'ĐIỂM KỲ DỊ!', '#C084FC', true, 1.1);
         } else if (slot === 1) {
-          f.actionLockTimer = 0.3;
-          this.playSfx('heavy');
-          for (const e of this.getEnemies(f, true)) {
-            if (Math.hypot(e.x - f.x, e.y - f.y) < 340) {
-              this.applyDamage(f, e, dmg, skill.id, 'gravity', 0, -680, true, 0.5, true, false, castId);
-            }
-          }
-          for (const m of this.minions) {
-            if (this.isEnemyMinion(f, m) && Math.hypot(m.x - f.x, m.y - f.y) < 340) {
-              this.applyDamageToMinion(f, m, dmg, 'gravity', 0, -650, 0.5, true);
-            }
+          // Direct cast fallback (e.g. Mahoraga copy): launch 4 rapid gravity debris shards
+          f.actionLockTimer = 0.28;
+          this.playSfx('teleport');
+          const count = rage ? 6 : 4;
+          const orbX = f.x;
+          const orbY = f.y - 112;
+          const target = opp;
+          const dx = target.x - orbX;
+          const dy = target.y - 46 - orbY;
+          const dist = Math.max(16, Math.hypot(dx, dy));
+          const dirX = dx / dist;
+          const dirY = dy / dist;
+          for (let i = 0; i < count; i++) {
+            const spread = (i - (count - 1) * 0.5) * 0.14;
+            const cosS = Math.cos(spread);
+            const sinS = Math.sin(spread);
+            const spd = 820;
+            this.pool.spawnProjectile({
+              id: `grav_debris_${i}_${this.globalTime}`,
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'gravity',
+              x: orbX + (Math.random() - 0.5) * 28,
+              y: orbY + (Math.random() - 0.5) * 18,
+              vx: (dirX * cosS - dirY * sinS) * spd,
+              vy: (dirX * sinS + dirY * cosS) * spd,
+              radius: 11,
+              damage: Math.max(12, Math.round(dmg * 0.9)),
+              knockbackX: dirX * 95,
+              knockbackY: -65,
+              life: 1.8,
+              maxLife: 1.8,
+              color: rage ? '#E879F9' : '#A855F7',
+              kind: 'grav_debris',
+              gravity: 0,
+              bounces: 0,
+              piercing: false,
+              angle: Math.atan2(dirY, dirX),
+              stunDuration: 0.22,
+            });
           }
         } else {
-          f.actionLockTimer = 0.24;
+          // C3: Shoot gravity beam up into sky & pull giant asteroid onto shrinking purple circle!
+          f.actionLockTimer = 0.42;
+          f.gravC3BeamTimer = 0.85;
           this.playSfx('teleport');
+          this.triggerShake(7, 0.28);
+          const target = this.getNearestEnemy(f) || opp;
+          const tx = Math.max(90, Math.min(this.map.worldWidth - 90, target.x));
+          const ty = this.getSupportSurfaceY(tx, target.y - 12);
+          const fallDuration = rage ? 1.1 : 1.35;
+          const impactRadius = rage ? 215 : 175;
           this.zones.push({
-            id: `gfield_${this.globalTime}`,
+            id: `grav_ast_${this.globalTime}`,
             ownerIndex: f.index,
-            kind: 'gravity_field',
-            x: opp.x,
-            y: this.map.groundY,
-            radius: 165,
-            life: 4.5,
-            maxLife: 4.5,
-            tickTimer: 0.5,
-            damagePerTick: rage ? 22 : 10,
-            color: '#6366F1',
+            kind: 'grav_asteroid_warn',
+            x: tx,
+            y: ty,
+            radius: impactRadius,
+            life: fallDuration,
+            maxLife: fallDuration,
+            tickTimer: 0,
+            damagePerTick: rage ? 205 * (f.baseDamage / 45) : dmg,
+            color: '#A855F7',
+            isUltimate: true,
+            guardBreak: true,
             castId,
           });
+          this.pool.spawnFloatingText(tx, ty - 115, 'TIỂU HÀNH TINH!', '#E879F9', true, 1.24);
         }
         break;
 
@@ -10541,6 +11749,591 @@ export class GameEngine {
         }
         break;
       }
+
+      case 'spiderman': {
+        const isRage = f.isRageActive;
+        const isVenom = f.skinDef?.id === 'skin_spiderman_venom';
+        const webColor = isVenom ? '#A855F7' : '#F8FAFC';
+        const dmgScale = f.baseDamage / 48;
+        const castId = ++this.skillCastSeq;
+        const nearestEnemy = this.getNearestEnemy(f);
+        if (!(slot === 1 && !isRage) && nearestEnemy && nearestEnemy.hp > 0) {
+          f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+        }
+        if (slot === 0) {
+          if (isRage) {
+            // Rage C1: 4s buff — 14 HP/s regen, +32% speed, +28% damage!
+            f.skillCooldowns[0] = 7.5 * f.cdrFactor;
+            f.spiderBuffTimer = 4.0;
+            f.actionLockTimer = 0.16;
+            this.playSfx('rage');
+            this.triggerShake(6, 0.18);
+            this.pool.spawnBurst(
+              f.x,
+              f.y - 48,
+              18,
+              isVenom ? '#A855F7' : '#EF4444',
+              80,
+              250,
+              4,
+              8,
+              0.42,
+              this.settings.graphicsQuality,
+              'spark',
+              -30
+            );
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 118,
+              'CƯỜNG HÓA NHỆN (14 HP/s · +TỐC · +SỨC MẠNH · 4s)!',
+              isVenom ? '#C084FC' : '#F87171',
+              true,
+              1.18
+            );
+          } else {
+            // Normal C1: Shoot web glob that creates a web cocoon around enemy (stun + rooted!)
+            f.skillCooldowns[0] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.24;
+            this.playSfx('dash');
+            const dir = nearestEnemy ? Math.atan2(nearestEnemy.y - 44 - (f.y - 50), nearestEnemy.x - f.x) : f.facing === 1 ? 0 : Math.PI;
+            const spd = 880;
+            this.pool.spawnProjectile({
+              id: this.nextUid('sp_web'),
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'physical',
+              x: f.x + f.facing * 24,
+              y: f.y - 50,
+              vx: Math.cos(dir) * spd,
+              vy: Math.sin(dir) * spd,
+              radius: 17,
+              damage: skill.damage * dmgScale,
+              knockbackX: f.facing * 90,
+              knockbackY: -60,
+              life: 1.2,
+              maxLife: 1.2,
+              color: webColor,
+              kind: 'spider_web_shot',
+              gravity: 35,
+              bounces: 0,
+              piercing: false,
+              stunDuration: 1.85,
+              angle: 0,
+            });
+            this.pool.spawnFloatingText(f.x, f.y - 104, 'MÀNG TƠ TRÓI BUỘC!', webColor, true, 1.08);
+          }
+        } else if (slot === 1) {
+          if (isRage) {
+            // Rage C2: Smash nearest platform & hurl it into enemy!
+            f.skillCooldowns[1] = 7.0 * f.cdrFactor;
+            f.actionLockTimer = 0.34;
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            for (let pi = 0; pi < this.map.platforms.length; pi++) {
+              if ((this.platformBrokenTimers[pi] || 0) > 0) continue;
+              const plat = this.map.platforms[pi];
+              const px = getPlatformDynamicX(plat, this.globalTime) + plat.w * 0.5;
+              const d = Math.hypot(px - f.x, plat.y - (f.y - 80));
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = pi;
+              }
+            }
+            if (bestIdx >= 0) {
+              const plat = this.map.platforms[bestIdx];
+              const px = getPlatformDynamicX(plat, this.globalTime) + plat.w * 0.5;
+              this.platformBrokenTimers[bestIdx] = 10;
+              f.platformsBroken += 1;
+              f.spiderSwingTimer = 0.28;
+              f.spiderSwingAnchorX = px;
+              f.spiderSwingAnchorY = plat.y;
+              this.pool.spawnBurst(px, plat.y, 16, '#94A3B8', 80, 260, 4, 8, 0.4, this.settings.graphicsQuality, 'smoke', 120);
+            }
+            const throwX = f.x + f.facing * 44;
+            const throwY = f.y - 120;
+            const tx = nearestEnemy ? nearestEnemy.x : f.x + f.facing * 320;
+            const ty = nearestEnemy ? nearestEnemy.y - 46 : f.y - 46;
+            const dx = tx - throwX;
+            const dy = ty - throwY;
+            const dist = Math.max(16, Math.hypot(dx, dy));
+            const spd = 880;
+            this.playSfx('heavy');
+            this.triggerShake(9, 0.22);
+            this.pool.spawnProjectile({
+              id: this.nextUid('sp_plat'),
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'physical',
+              x: throwX,
+              y: throwY,
+              vx: (dx / dist) * spd,
+              vy: (dy / dist) * spd - 55,
+              radius: 44,
+              damage: 128 * dmgScale,
+              knockbackX: Math.sign(dx || f.facing) * 480,
+              knockbackY: -310,
+              life: 1.6,
+              maxLife: 1.6,
+              color: isVenom ? '#A855F7' : '#DC2626',
+              kind: 'goku_platform',
+              gravity: 210,
+              bounces: 0,
+              piercing: false,
+              guardBreak: true,
+              stunDuration: 1.15,
+              explodeRadius: 125,
+              breaksPlatforms: true,
+              angle: 0,
+            });
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 122,
+              bestIdx >= 0 ? 'ĐẬP VỠ & NÉM PLATFORM!' : 'NÉM ĐÁ TƠ NHỆN!',
+              isVenom ? '#C084FC' : '#F87171',
+              true,
+              1.22
+            );
+          } else {
+            // Normal C2: Web swing in the exact direction Spider-Man is moving/facing!
+            f.skillCooldowns[1] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.2;
+            const swingDir: 1 | -1 = inputFacing;
+            f.facing = swingDir;
+            f.spiderSwingTimer = 0.52;
+            f.spiderSwingAnchorX = Math.max(80, Math.min(this.map.worldWidth - 80, f.x + swingDir * 280));
+            f.spiderSwingAnchorY = Math.max(48, f.y - 290);
+            f.vx = swingDir * 860;
+            f.vy = -440;
+            f.grounded = false;
+            f.invulnTimer = Math.max(f.invulnTimer, 0.26);
+            this.playSfx('dash');
+            f.activeHitbox = {
+              active: true,
+              offsetX: swingDir * 36,
+              offsetY: -44,
+              w: 96,
+              h: 82,
+              damage: skill.damage * dmgScale,
+              knockbackX: swingDir * 240,
+              knockbackY: -180,
+              isLauncher: false,
+              isHeavy: false,
+              skillId: skill.id,
+              element: 'physical',
+              hitDelivered: false,
+              stunDuration: 0.45,
+              guardBreak: false,
+              castId,
+            };
+            this.pool.spawnBurst(f.x, f.y - 44, 10, webColor, 60, 180, 3, 6, 0.28, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnFloatingText(f.x, f.y - 108, 'ĐU TƠ XUNG KÍCH!', '#60A5FA', true, 1.12);
+          }
+        } else {
+          if (isRage) {
+            // Rage C3: Maximum Spider — 5-hit zig-zag web barrage + slam explosion!
+            f.skillCooldowns[2] = 8.5 * f.cdrFactor;
+            f.spiderMaxTimer = 1.05;
+            f.spiderMaxStep = 0;
+            f.spiderMaxTargetIdx = nearestEnemy ? nearestEnemy.index : -1;
+            f.spiderMaxCastId = castId;
+            f.actionLockTimer = 1.05;
+            f.invulnTimer = Math.max(f.invulnTimer, 1.05);
+            this.playSfx('rage');
+            this.triggerShake(8, 0.2);
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 122,
+              isVenom ? 'LƯỚI CỘNG SINH LIÊN HOÀN!' : 'LƯỚI TƠ LIÊN HOÀN!',
+              isVenom ? '#C084FC' : '#EF4444',
+              true,
+              1.26
+            );
+          } else {
+            // Normal C3: Volley of webs that knocks enemy back and pins them to the wall (guard break + stun!)
+            f.skillCooldowns[2] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.32;
+            f.spiderBarrageTimer = 0.42;
+            this.playSfx('heavy');
+            this.triggerShake(7, 0.16);
+            const baseAngle = nearestEnemy ? Math.atan2(nearestEnemy.y - 44 - (f.y - 48), nearestEnemy.x - f.x) : f.facing === 1 ? 0 : Math.PI;
+            for (let i = -2; i <= 2; i++) {
+              const ang = baseAngle + i * 0.08;
+              const spd = 940;
+              this.pool.spawnProjectile({
+                id: this.nextUid('sp_bar'),
+                ownerIndex: f.index,
+                skillId: skill.id,
+                castId,
+                element: 'physical',
+                x: f.x + f.facing * 26,
+                y: f.y - 48 + i * 6,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                radius: 14,
+                damage: (skill.damage * dmgScale) / 2.6,
+                knockbackX: f.facing * 860,
+                knockbackY: -120,
+                life: 1.0,
+                maxLife: 1.0,
+                color: webColor,
+                kind: 'spider_barrage_web',
+                gravity: 0,
+                bounces: 0,
+                piercing: false,
+                guardBreak: true,
+                stunDuration: 1.75,
+                angle: ang,
+              });
+            }
+            this.pool.spawnFloatingText(f.x, f.y - 114, 'LOẠT TƠ ÉP TƯỜNG! (PHÁ BLOCK)', '#EF4444', true, 1.16);
+          }
+        }
+        break;
+      }
+
+      case 'monve': {
+        const dmgScale = extraMult * (rage ? 1.25 : 1.0) * (f.baseDamage / 45);
+        const nearestEnemy = this.getNearestEnemy(f);
+        if (slot === 0) {
+          // C1: Rapid-fire poison projectiles; misses converge into a large poison pool in front of target
+          f.skillCooldowns[0] = skill.cooldown * f.cdrFactor * (rage ? 0.88 : 1.0);
+          f.actionLockTimer = 0.24;
+          f.monveVolleyRemaining = rage ? 7 : 5;
+          f.monveVolleyTimer = 0.01;
+          f.monveVolleyCastId = castId;
+          f.monveVolleyMissedCount = 0;
+          this.playSfx('dash');
+          this.pool.spawnFloatingText(f.x, f.y - 112, rage ? 'MƯA ĐỘC TÍM!' : 'LIÊN XẠ ĐỘC CẦU!', '#C084FC', true, 1.12);
+        } else if (slot === 1) {
+          // C2: Devour nearby enemy (max ~1s) then spit in any direction before creating moving poison cloud
+          f.skillCooldowns[1] = skill.cooldown * f.cdrFactor * (rage ? 0.88 : 1.0);
+          f.actionLockTimer = 0.28;
+          const devourRange = rage ? 165 : 135;
+          const grabTarget =
+            nearestEnemy &&
+            nearestEnemy.hp > 0 &&
+            nearestEnemy.invulnTimer <= 0 &&
+            nearestEnemy.monveDevouredByIdx < 0 &&
+            Math.hypot(nearestEnemy.x - f.x, nearestEnemy.y - f.y) <= devourRange
+              ? nearestEnemy
+              : undefined;
+          if (grabTarget) {
+            grabTarget.monveDevouredByIdx = f.index;
+            grabTarget.monvePoisonScreenTimer = Math.min(2.0, Math.max(grabTarget.monvePoisonScreenTimer, 1.85));
+            f.monveDevourTargetIdx = grabTarget.index;
+            f.monveDevourTimer = 0.92; // Max ~1s hold
+            this.playSfx('heavy');
+            this.triggerShake(6, 0.14);
+            this.pool.spawnFloatingText(f.x, f.y - 116, 'NUỐT CHỬNG!', '#E879F9', true, 1.18);
+          } else {
+            f.monveCloudTimer = Math.max(f.monveCloudTimer, rage ? 5.6 : 4.2);
+            f.monveCloudTick = 0.08;
+            this.playSfx('explosion');
+            this.spawnMonvePoisonPool(f, f.x, this.map.groundY, rage ? 86 : 68, 4.5, true, 0);
+            this.pool.spawnFloatingText(f.x, f.y - 112, 'ĐỘC VỤ TÍM!', '#C084FC', true, 1.1);
+          }
+        } else {
+          // C3: Ground = burrow teleport + leap up + 3 serpent heads aimed at enemy; Air = fire 3 serpent heads to aimed ground spot creating poison craters
+          f.skillCooldowns[2] = skill.cooldown * f.cdrFactor * (rage ? 0.88 : 1.0);
+          if (f.grounded) {
+            f.actionLockTimer = 0.42;
+            f.monveBurrowTimer = 0.36;
+            f.monveBurrowCastId = castId;
+            const targetX = nearestEnemy
+              ? nearestEnemy.x - Math.sign(nearestEnemy.x - f.x || f.facing) * 62
+              : f.x + f.facing * 260;
+            f.monveBurrowTargetX = Math.max(58, Math.min(this.map.worldWidth - 58, targetX));
+            this.playSfx('dash');
+            this.pool.spawnBurst(f.x, this.map.groundY - 8, 12, '#9333EA', 60, 180, 3, 7, 0.32, this.settings.graphicsQuality, 'smoke');
+            this.pool.spawnFloatingText(f.x, f.y - 108, 'ĐỘN THỔ MÃNG XÀ!', '#C084FC', true, 1.14);
+          } else {
+            f.actionLockTimer = 0.28;
+            this.playSfx('heavy');
+            const aimX = nearestEnemy ? nearestEnemy.x : f.x + f.facing * 220;
+            const aimY = this.map.groundY;
+            for (let k = -1; k <= 1; k++) {
+              const targetX = Math.max(60, Math.min(this.map.worldWidth - 60, aimX + k * 58));
+              const ang = Math.atan2(aimY - (f.y - 46), targetX - f.x);
+              const spd = rage ? 920 : 810;
+              this.pool.spawnProjectile({
+                id: this.nextUid('mv_air_serp'),
+                ownerIndex: f.index,
+                skillId: skill.id,
+                castId,
+                element: 'shadow',
+                x: f.x + k * 18,
+                y: f.y - 46,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                radius: 17,
+                damage: 40 * dmgScale,
+                knockbackX: f.facing * 240,
+                knockbackY: -260,
+                life: 1.25,
+                maxLife: 1.25,
+                color: '#E879F9',
+                kind: 'monve_serpent_head',
+                gravity: 220,
+                bounces: 0,
+                piercing: false,
+                angle: ang,
+                aimGround: true,
+                explodeRadius: rage ? 92 : 74,
+                stunDuration: 0.38,
+                poisonDuration: 2.8,
+              });
+            }
+            this.pool.spawnFloatingText(f.x, f.y - 114, 'TAM XÀ OANH TẠC!', '#E879F9', true, 1.16);
+          }
+        }
+        break;
+      }
+
+      case 'eniugnstra': {
+        const dmgScale = extraMult * (rage ? 1.25 : 1.0) * (f.baseDamage / 45);
+        const nearestEnemy = this.getNearestEnemy(f);
+        if (slot === 0) {
+          // C1 (CD: 12s): Dash short-to-medium (1.6x farther if enemy is farther along path). Hit = neck grab + bats + 20% maxHP heal + knockaway
+          f.skillCooldowns[0] = 12.0 * f.cdrFactor;
+          f.actionLockTimer = 0.28;
+          const distAhead = nearestEnemy ? (nearestEnemy.x - f.x) * f.facing : 0;
+          const isLongDash = distAhead > 210 && distAhead < 560;
+          const baseDashSpd = rage ? 900 : 760;
+          const dashSpd = isLongDash ? baseDashSpd * 1.6 : baseDashSpd;
+          f.vx = f.facing * dashSpd;
+          f.dashTimer = isLongDash ? 0.3 : 0.22;
+          this.playSfx('dash');
+          this.pool.spawnBurst(f.x, f.y - 44, 10, '#DC2626', 60, 200, 3, 7, 0.28, this.settings.graphicsQuality, 'spark');
+          // Check immediate/short lunge grab target
+          if (nearestEnemy && nearestEnemy.hp > 0 && nearestEnemy.invulnTimer <= 0 && distAhead >= -30 && distAhead <= (isLongDash ? 390 : 230) && Math.abs(nearestEnemy.y - f.y) < 110) {
+            f.x = Math.max(54, Math.min(this.map.worldWidth - 54, nearestEnemy.x - f.facing * 42));
+            f.vx = 0;
+            f.eniGrabTargetIdx = nearestEnemy.index;
+            f.eniGrabTimer = 0.62;
+            f.eniGrabTick = 0.08;
+            f.eniGrabCastId = castId;
+            // Heal 20% total HP (overheal automatically converts to blood shield!)
+            const healed = this.applyHeal(f, f.maxHp * 0.2);
+            this.playSfx('heavy');
+            this.triggerShake(7, 0.16);
+            this.pool.spawnFloatingText(f.x, f.y - 118, `HUYẾT BỨC! +${Math.round(healed)} HP`, '#FB7185', true, 1.15);
+          } else {
+            this.pool.spawnFloatingText(f.x, f.y - 108, isLongDash ? 'LAO XA HUYẾT THÚ (x1.6)!' : 'LAO HUYẾT THÚ!', '#EF4444', true, 1.08);
+          }
+        } else if (slot === 1) {
+          // C2: 6 beast-claw slashes leaving crimson marks on floor/walls that explode for bonus damage
+          f.skillCooldowns[1] = skill.cooldown * f.cdrFactor;
+          f.actionLockTimer = 0.36;
+          f.eniClawRemaining = 6;
+          f.eniClawTimer = 0.01;
+          f.eniClawCastId = castId;
+          const dist = nearestEnemy ? Math.hypot(nearestEnemy.x - f.x, nearestEnemy.y - f.y) : 160;
+          f.eniClawAimGround = Boolean(this.currentInputDown || (!f.grounded && dist > 190) || dist > 260);
+          this.playSfx('slash');
+          this.pool.spawnFloatingText(f.x, f.y - 112, f.eniClawAimGround ? 'LỤC TRẢO ĐỊA NỔ!' : 'LỤC TRẢO HUYẾT NỔ!', '#F43F5E', true, 1.14);
+        } else {
+          // C3: Dark crimson leech bolt -> Hit: pull, 5 orbiting orbs, disable burst 2s, root 0.4s (+0.2s airborne), split; Miss: shadow orb -> explode + homing leech
+          f.skillCooldowns[2] = skill.cooldown * f.cdrFactor;
+          f.actionLockTimer = 0.3;
+          this.playSfx('heavy');
+          const ang = nearestEnemy ? Math.atan2(nearestEnemy.y - 44 - (f.y - 48), nearestEnemy.x - f.x) : f.facing === 1 ? 0 : Math.PI;
+          const spd = rage ? 920 : 810;
+          this.pool.spawnProjectile({
+            id: this.nextUid('eni_leech'),
+            ownerIndex: f.index,
+            skillId: skill.id,
+            castId,
+            element: 'shadow',
+            x: f.x + f.facing * 26,
+            y: f.y - 48,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            radius: 17,
+            damage: 42 * dmgScale,
+            knockbackX: 0,
+            knockbackY: 0,
+            life: 0.95,
+            maxLife: 0.95,
+            color: '#BE123C',
+            kind: 'eni_blood_leech',
+            gravity: 0,
+            bounces: 0,
+            piercing: false,
+            angle: ang,
+            splitDepth: 0,
+          });
+          this.pool.spawnFloatingText(f.x, f.y - 116, 'HUYẾT ĐỈA TỎA HỒN!', '#FB7185', true, 1.16);
+        }
+        break;
+      }
+
+      case 'nohnmacguns': {
+        const dmgScale = extraMult * (rage ? 1.25 : 1.0) * (f.baseDamage / 50);
+        const nearestEnemy = this.getNearestEnemy(f);
+        if (!rage) {
+          if (slot === 0) {
+            // C1: Ẩn Thân — invisible, immune to damage & stun, next hit breaking stealth is guaranteed crit
+            f.skillCooldowns[0] = skill.cooldown * f.cdrFactor;
+            f.invisTimer = 4.0;
+            f.stunTimer = 0;
+            f.freezeTimer = 0;
+            f.rootTimer = 0;
+            f.slowTimer = 0;
+            f.nohnStealthCritReady = true;
+            f.actionLockTimer = 0.12;
+            this.playSfx('teleport');
+            this.pool.spawnBurst(f.x, f.y - 44, 16, '#38BDF8', 50, 200, 3, 7, 0.36, this.settings.graphicsQuality, 'smoke');
+            this.pool.spawnBurst(f.x, f.y - 44, 10, '#67E8F9', 60, 180, 2.5, 6, 0.28, this.settings.graphicsQuality, 'ring');
+            this.pool.spawnFloatingText(f.x, f.y - 112, 'ẨN THÂN (MIỄN ST & CHOÁNG)!', '#67E8F9', true, 1.12);
+          } else if (slot === 1) {
+            // C2: Sát Khí — overwhelming dark aura dealing 100 dmg + Fear (-50% stats) for 4.5s with heavy VFX
+            f.skillCooldowns[1] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.28;
+            this.playSfx('heavy');
+            this.triggerShake(11, 0.28);
+            this.pool.spawnBurst(f.x, f.y - 46, 26, '#6366F1', 120, 360, 4, 10, 0.48, this.settings.graphicsQuality, 'ring');
+            this.pool.spawnBurst(f.x, f.y - 46, 22, '#0F172A', 90, 290, 5, 11, 0.46, this.settings.graphicsQuality, 'smoke');
+            this.pool.spawnBurst(f.x, f.y - 46, 18, '#A78BFA', 110, 340, 2.5, 6.5, 0.38, this.settings.graphicsQuality, 'spark');
+            let fearCount = 0;
+            for (const enemy of this.fighters) {
+              if (enemy.team === f.team || enemy.hp <= 0) continue;
+              const d = Math.hypot(enemy.x - f.x, enemy.y - f.y);
+              if (d <= 360) {
+                enemy.nohnFearTimer = Math.max(enemy.nohnFearTimer, 4.5);
+                this.applyDamage(f, enemy, 100 * dmgScale, skill.id, 'shadow', (enemy.x >= f.x ? 1 : -1) * 185, -135, false, 0.48, false, false, castId);
+                this.pool.spawnHitEffect(enemy.x, enemy.y - 46, '#A78BFA', true, this.settings.graphicsQuality);
+                this.pool.spawnBurst(enemy.x, enemy.y - 46, 16, '#4C1D95', 70, 240, 4, 9, 0.42, this.settings.graphicsQuality, 'smoke');
+                this.pool.spawnBurst(enemy.x, enemy.y - 46, 12, '#C4B5FD', 90, 260, 2.5, 5.5, 0.32, this.settings.graphicsQuality, 'spark');
+                this.pool.spawnFloatingText(enemy.x, enemy.y - 116, 'SỢ HÃI (-50% CHỈ SỐ)!', '#A78BFA', true, 1.18);
+                fearCount += 1;
+              }
+            }
+            this.pool.spawnFloatingText(f.x, f.y - 118, fearCount > 0 ? 'SÁT KHÍ!' : 'SÁT KHÍ TỎA RA!', '#818CF8', true, 1.2);
+          } else {
+            // C3: Phân Thây — auto-aim blink onto target & 5 guaranteed critical dagger slashes
+            f.skillCooldowns[2] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.48;
+            f.nohnMutilateRemaining = 5;
+            f.nohnMutilateTick = 0.01;
+            f.nohnMutilateTimer = 0.56;
+            f.nohnMutilateCastId = castId;
+            f.nohnMutilateTargetIdx = nearestEnemy ? nearestEnemy.index : -1;
+            this.playSfx('teleport');
+            this.pool.spawnBurst(f.x, f.y - 44, 14, '#22D3EE', 70, 240, 2.5, 6, 0.3, this.settings.graphicsQuality, 'spark');
+            this.pool.spawnFloatingText(f.x, f.y - 116, 'PHÂN THÂY!', '#67E8F9', true, 1.2);
+          }
+        } else {
+          if (slot === 0) {
+            // Rage C1: Trích Xuất Bóng — capture last defeated enemy's soul (or 30% echo of nearest enemy) into shadow army
+            f.skillCooldowns[0] = Math.max(2.25, skill.cooldown * 0.425) * f.cdrFactor;
+            f.actionLockTimer = 0.25;
+            const source = f.nohnLastKilledSoul
+              ? f.nohnLastKilledSoul
+              : nearestEnemy
+                ? {
+                    hp: Math.max(80, Math.round(nearestEnemy.maxHp * 0.3)),
+                    damage: Math.max(12, Math.round(nearestEnemy.baseDamage * 0.3)),
+                    color: nearestEnemy.def.primaryColor,
+                    charId: nearestEnemy.def.id,
+                  }
+                : {
+                    hp: Math.max(90, Math.round(f.maxHp * 0.3)),
+                    damage: Math.max(15, Math.round(f.baseDamage * 0.3)),
+                    color: '#38BDF8',
+                    charId: f.def.id,
+                  };
+            f.nohnLastKilledSoul = null;
+            if (f.nohnShadowArmy.length >= 8) {
+              f.nohnShadowArmy.shift();
+            }
+            f.nohnShadowArmy.push({ ...source });
+            f.nohnShadowArmyCount = f.nohnShadowArmy.length;
+            this.playSfx('heavy');
+            this.pool.spawnBurst(f.x, f.y - 44, 22, '#0EA5E9', 70, 260, 3, 8, 0.45, this.settings.graphicsQuality, 'spark');
+            this.pool.spawnFloatingText(f.x, f.y - 122, `TRÍCH XUẤT BÓNG! (${f.nohnShadowArmyCount}/8)`, '#67E8F9', true, 1.2);
+          } else if (slot === 1) {
+            // Rage C2: Lãnh Địa Chúa Tể — boost ALL active shadow soldiers by +50% power & speed for 7s
+            f.skillCooldowns[1] = skill.cooldown * f.cdrFactor;
+            f.nohnDomainTimer = 7.0;
+            f.actionLockTimer = 0.24;
+            let boosted = 0;
+            for (const m of this.minions) {
+              if (m.ownerIndex === f.index && m.hp > 0) {
+                m.life = Math.max(m.life, 6.0);
+                m.hp = Math.min(m.maxHp, m.hp + Math.round(m.maxHp * 0.35));
+                boosted += 1;
+                this.pool.spawnBurst(m.x, m.y - 26, 8, '#38BDF8', 40, 150, 2, 5, 0.3, this.settings.graphicsQuality, 'spark');
+              }
+            }
+            this.playSfx('heavy');
+            this.triggerShake(9, 0.26);
+            this.pool.spawnBurst(f.x, f.y - 20, 36, '#6366F1', 360, 1020, 4, 11, 0.55, this.settings.graphicsQuality, 'ring');
+            this.pool.spawnBurst(f.x, f.y - 20, 20, '#38BDF8', 220, 680, 3, 7, 0.45, this.settings.graphicsQuality, 'spark');
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 122,
+              boosted > 0 ? `LÃNH ĐỊA CHÚA TỂ! (+50% · ${boosted} BÓNG)` : 'LÃNH ĐỊA CHÚA TỂ! (+50%)',
+              '#818CF8',
+              true,
+              1.18
+            );
+          } else {
+            // Rage C3: Triệu Hồi Bóng — summon all stored shadows from army (minimum 2 vanguard shadows at 30% power)
+            f.skillCooldowns[2] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.3;
+            const armyToSpawn =
+              f.nohnShadowArmy.length > 0
+                ? f.nohnShadowArmy.splice(0, f.nohnShadowArmy.length)
+                : [
+                    { hp: Math.max(90, Math.round(f.maxHp * 0.3)), damage: Math.max(15, Math.round(f.baseDamage * 0.3)), color: '#38BDF8', charId: f.def.id },
+                    { hp: Math.max(90, Math.round(f.maxHp * 0.3)), damage: Math.max(15, Math.round(f.baseDamage * 0.3)), color: '#818CF8', charId: f.def.id },
+                  ];
+            f.nohnShadowArmyCount = f.nohnShadowArmy.length;
+            const spawnCount = armyToSpawn.length;
+            for (let i = 0; i < spawnCount; i++) {
+              const s = armyToSpawn[i];
+              const spawnX = Math.max(54, Math.min(this.map.worldWidth - 54, f.x + (i - (spawnCount - 1) / 2) * 46));
+              this.minions.push({
+                id: this.nextUid(`nohn_shadow_${i}`),
+                ownerIndex: f.index,
+                kind: 'shadow_clone',
+                x: spawnX,
+                y: f.y,
+                vx: f.facing * (120 + i * 24),
+                vy: -90,
+                hp: Math.max(60, s.hp),
+                maxHp: Math.max(60, s.hp),
+                damage: Math.max(10, s.damage),
+                life: 16,
+                attackCooldown: 0.15 * i,
+                facing: f.facing,
+                grounded: f.grounded,
+                color: s.color || '#38BDF8',
+                castId,
+                weight: 0.85,
+                stunTimer: 0,
+                rootTimer: 0,
+                slowTimer: 0,
+                burnTimer: 0,
+                burnDps: 0,
+                freezeTimer: 0,
+                timeStopTimer: 0,
+                hitFlashTimer: 0,
+                invulnTimer: 0,
+                squashX: 1,
+                squashY: 1,
+              });
+              this.pool.spawnBurst(spawnX, f.y - 24, 10, '#0F172A', 40, 170, 3, 7, 0.32, this.settings.graphicsQuality, 'smoke');
+            }
+            this.playSfx('teleport');
+            this.triggerShake(9, 0.25);
+            this.pool.spawnFloatingText(f.x, f.y - 124, `TRIỆU HỒI ${spawnCount} BÓNG!`, '#67E8F9', true, 1.24);
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -10800,9 +12593,11 @@ export class GameEngine {
   }
 
   private triggerBurst(f: FighterEntity): void {
+    const costMult = f.burstCostMult || 1;
+    const burstDmg = Math.max(30, Math.round(100 * (f.burstDmgMult || 1)));
     if (f.isRageActive) {
       const maxRageDur = f.def.id === 'sukuna' ? 8.5 : 10;
-      f.rageRemaining = Math.max(0, f.rageRemaining - maxRageDur * 0.25);
+      f.rageRemaining = Math.max(0, f.rageRemaining - maxRageDur * 0.25 * costMult);
       f.rage = Math.max(0, (f.rageRemaining / maxRageDur) * 100);
       if (f.rageRemaining <= 0) {
         f.isRageActive = false;
@@ -10820,9 +12615,10 @@ export class GameEngine {
         }
       }
     } else {
-      f.rage = Math.max(0, f.rage - 50);
+      f.rage = Math.max(0, f.rage - Math.max(15, Math.round(50 * costMult)));
     }
     f.burstFxTimer = 0.55;
+    f.burstCooldown = 5.0;
     f.stunTimer = 0;
     f.freezeTimer = 0;
     f.rootTimer = 0;
@@ -10835,16 +12631,16 @@ export class GameEngine {
     this.triggerShake(13, 0.32);
     this.triggerFlash('#38BDF8', 0.22);
     this.pool.spawnBurst(f.x, f.y - 48, 32, '#38BDF8', 150, 440, 4, 10, 0.48, this.settings.graphicsQuality, 'spark', 0);
-    this.pool.spawnFloatingText(f.x, f.y - 126, 'BURST! 100 DMG · CHOÁNG 3s!', '#38BDF8', true, 1.32);
+    this.pool.spawnFloatingText(f.x, f.y - 126, `BURST! ${burstDmg} DMG · CHOÁNG 3s!`, '#38BDF8', true, 1.32);
     const castId = ++this.skillCastSeq;
     for (const e of this.getEnemies(f, true)) {
       const dist = Math.hypot(e.x - f.x, e.y - f.y);
       if (e.hp > 0 && dist <= 310) {
-        // Pure stun (3s) + 100 DMG with ZERO knockback per spec
+        // Pure stun (3s) + scaled DMG with ZERO knockback per spec
         this.applyDamage(
           f,
           e,
-          100,
+          burstDmg,
           'burst',
           'physical',
           0,
@@ -11840,8 +13636,31 @@ export class GameEngine {
 
     let dmg = rawDamage;
     if (attacker) {
-      if (attacker.def.id === 'sukuna' || attacker.def.id === 'gojo' || attacker.def.id === 'glacius') {
+      if (
+        attacker.def.id === 'sukuna' ||
+        attacker.def.id === 'gojo' ||
+        attacker.def.id === 'glacius' ||
+        attacker.def.id === 'spiderman'
+      ) {
         dmg *= 1.5;
+      } else if (attacker.def.id === 'jungle_boy') {
+        dmg *= 1.2;
+      } else if (
+        attacker.def.id === 'xi_beo' ||
+        attacker.def.id === 'megumi' ||
+        attacker.def.id === 'goat'
+      ) {
+        dmg *= 1.3;
+      } else if (attacker.def.id === 'monve' || attacker.def.id === 'eniugnstra') {
+        dmg *= 4.65;
+      } else if (attacker.def.id === 'nohnmacguns') {
+        dmg *= 1.22;
+      }
+      if (attacker.nohnFearTimer > 0) {
+        dmg *= 0.5;
+      }
+      if (attacker.spiderBuffTimer > 0) {
+        dmg *= 1.28;
       }
       if (attacker.def.id === 'goku') {
         const missingRatio = Math.max(0, 1 - attacker.hp / Math.max(1, attacker.maxHp));
@@ -11856,7 +13675,7 @@ export class GameEngine {
         dmg *= 1 + attacker.executeDmgPct;
       }
       if (this.isTowerMonsterFloor && attacker.team === 1) {
-        dmg *= 1.4; // Tower monsters deal 1.4x damage
+        dmg *= 1.5; // Tower monsters deal 1.5x damage
       }
     }
 
@@ -11951,7 +13770,15 @@ export class GameEngine {
       return;
     }
 
-    // 0. Invisibility 70% Evasion in 1v1 PvP (Local & Online)
+    // 0. Nohnmacguns Stealth: 100% immune to all damage, stun, and CC
+    if (defender.def.id === 'nohnmacguns' && defender.invisTimer > 0 && attacker.index !== defender.index) {
+      this.pool.spawnBurst(defender.x, defender.y - 46, 6, '#38BDF8', 45, 130, 2.5, 5.5, 0.24, this.settings.graphicsQuality, 'ring', 0);
+      this.pool.spawnFloatingText(defender.x, defender.y - 98, 'MIỄN NHIỄM! (ẨN THÂN)', '#67E8F9', true, 1.04);
+      this.playSfx('dash');
+      return;
+    }
+
+    // 0.1 Invisibility 70% Evasion in 1v1 PvP (Local & Online)
     if (
       (this.config.mode === 'local_1v1' || this.isOnlineHost) &&
       defender.invisTimer > 0 &&
@@ -11959,6 +13786,22 @@ export class GameEngine {
       Math.random() < 0.7
     ) {
       this.pool.spawnFloatingText(defender.x, defender.y - 96, 'MISS! (TÀNG HÌNH)', '#38BDF8', false, 1.05);
+      this.playSfx('dash');
+      return;
+    }
+
+    // 0.5 Spider-Man Passive: Spider-Sense Reflex Dodge (10% vs non-guard-break hits when free to move)
+    if (
+      defender.def.id === 'spiderman' &&
+      !guardBreak &&
+      !defender.isBlocking &&
+      defender.stunTimer <= 0 &&
+      defender.freezeTimer <= 0 &&
+      defender.rootTimer <= 0 &&
+      attacker.index !== defender.index &&
+      Math.random() < 0.1
+    ) {
+      this.pool.spawnFloatingText(defender.x, defender.y - 102, 'GIÁC QUAN NHỆN! NÉ!', '#F8FAFC', false, 1.0);
       this.playSfx('dash');
       return;
     }
@@ -12211,8 +14054,31 @@ export class GameEngine {
 
     // 4. Calculate Multipliers (Passives, Counter Matchup, Rage, Weather, Combo Scaling)
     let dmg = rawDamage;
-    if (attacker.def.id === 'sukuna' || attacker.def.id === 'gojo' || attacker.def.id === 'glacius') {
+    if (
+      attacker.def.id === 'sukuna' ||
+      attacker.def.id === 'gojo' ||
+      attacker.def.id === 'glacius' ||
+      attacker.def.id === 'spiderman'
+    ) {
       dmg *= 1.5;
+    } else if (attacker.def.id === 'jungle_boy') {
+      dmg *= 1.2;
+    } else if (
+      attacker.def.id === 'xi_beo' ||
+      attacker.def.id === 'megumi' ||
+      attacker.def.id === 'goat'
+    ) {
+      dmg *= 1.3;
+    } else if (attacker.def.id === 'monve' || attacker.def.id === 'eniugnstra') {
+      dmg *= 4.65;
+    } else if (attacker.def.id === 'nohnmacguns') {
+      dmg *= 1.22; // Sức mạnh vô hạn
+    }
+    if (attacker.nohnFearTimer > 0 && attacker.index !== defender.index) {
+      dmg *= 0.5; // Sát khí: -50% outgoing damage
+    }
+    if (attacker.spiderBuffTimer > 0) {
+      dmg *= 1.28;
     }
     const counter = getCounterRelation(attacker.def.id, defender.def.id);
     dmg *= counter.damageMultiplier;
@@ -12281,7 +14147,7 @@ export class GameEngine {
     if (attacker.bossWeakenTimer > 0) dmg *= 0.82; // Hư Không Ăn Mòn (-18% sát thương gây ra)
     if (attacker.bossSlayerTimer > 0) dmg *= 1.35; // Cuồng Chiến Diệt Boss (+35% sát thương)
     if (this.isTowerMonsterFloor && attacker.team === 1) {
-      dmg *= 1.4; // Tower monsters deal 1.4x damage
+      dmg *= 1.5; // Tower monsters deal 1.5x damage
     }
 
     // Weather Element Multiplier
@@ -12292,9 +14158,16 @@ export class GameEngine {
       dmg *= 1.22;
     }
 
-    // Critical Hit Roll (Gojo Rage Infinite Void = 100% Crit Rate!)
+    // Critical Hit Roll (Gojo Rage Infinite Void = 100% Crit Rate!; Nohnmacguns Stealth First Strike = 100% Crit!)
+    const nohnStealthCrit =
+      attacker.nohnStealthCritReady && attacker.index !== defender.index && skillId !== 'nohn_stealth';
+    if (nohnStealthCrit) {
+      attacker.nohnStealthCritReady = false;
+      attacker.invisTimer = 0;
+    }
     const isCrit =
       forceCrit ||
+      nohnStealthCrit ||
       (attacker.def.id === 'gojo' && attacker.isRageActive) ||
       Math.random() < Math.min(0.95, attacker.critRate + (tanjiroPassiveActive ? 0.25 : 0));
     if (isCrit) {
@@ -12311,6 +14184,7 @@ export class GameEngine {
     if (defender.def.id === 'doraemon' && defender.hp < defender.maxHp * 0.25) {
       defRating *= 0.9;
     }
+    if (defender.nohnFearTimer > 0) defRating *= 0.5;
     if (defender.tankerTimer > 0) defRating *= 1.5;
     if (defender.lmsTimer > 0) defRating *= 1.3;
     else if (defender.def.id === 'megumi' && defender.isRageActive) defRating *= 1.15;
@@ -12382,6 +14256,11 @@ export class GameEngine {
       dmg *= 0.30;
     }
 
+    // Nohnmacguns Passive: Độ bền cực cao (giảm 28% sát thương vật lý nhận vào)
+    if (defender.def.id === 'nohnmacguns' && attacker.index !== defender.index && element === 'physical') {
+      dmg *= 0.72;
+    }
+
     if (guardBreak && defender.isBlocking && attacker.index !== defender.index) {
       defender.isBlocking = false;
       this.pool.spawnFloatingText(defender.x, defender.y - 102, 'PHÁ BLOCK!', '#F43F5E', true, 1.12);
@@ -12402,8 +14281,24 @@ export class GameEngine {
       dmg *= 1.12; // Hư Không Ăn Mòn (+12% sát thương phải chịu)
     }
 
-    const finalDmg = Math.max(1, Math.round(dmg));
+    let finalDmg = Math.max(1, Math.round(dmg));
+    if (defender.eniShield > 0 && attacker.index !== defender.index && finalDmg > 0) {
+      const absorbed = Math.min(defender.eniShield, finalDmg);
+      defender.eniShield = Math.max(0, defender.eniShield - absorbed);
+      finalDmg -= absorbed;
+      if (absorbed > 0 && this.settings.combatEffects) {
+        this.pool.spawnFloatingText(defender.x, defender.y - 114, `KHIÊN -${Math.round(absorbed)}`, '#FB7185', false, 0.9);
+      }
+    }
     defender.hp = Math.max(0, defender.hp - finalDmg);
+    if (defender.hp <= 0 && attacker.def.id === 'nohnmacguns' && attacker.index !== defender.index) {
+      attacker.nohnLastKilledSoul = {
+        hp: Math.max(90, Math.round(defender.maxHp * 0.3)),
+        damage: Math.max(14, Math.round(defender.baseDamage * 0.3)),
+        color: defender.def.primaryColor,
+        charId: defender.def.id,
+      };
+    }
     defender.lastHitTakenTime = this.globalTime;
     defender.hitFlashTimer = 0.11;
     attacker.damageDealt += finalDmg;
@@ -12492,6 +14387,31 @@ export class GameEngine {
             this.raidBossAiTimer = Math.min(this.raidBossAiTimer, 0.35);
           }
         }
+      }
+      // Accessory: Bùa Hộ Mệnh (2nd life in the same round at 30% max HP + brief invulnerability!)
+      if (defender.hp <= 0 && !defender.isDowned && defender.reviveChargesLeft > 0) {
+        defender.reviveChargesLeft -= 1;
+        const revPct = Math.max(0.25, Math.min(0.65, defender.reviveHpRatio || 0.25));
+        defender.hp = Math.max(1, Math.round(defender.maxHp * revPct));
+        defender.delayedHp = defender.hp;
+        defender.stunTimer = 0;
+        defender.freezeTimer = 0;
+        defender.rootTimer = 0;
+        defender.sleepTimer = 0;
+        defender.actionLockTimer = 0;
+        defender.invulnTimer = Math.max(defender.invulnTimer, 1.15);
+        this.playSfx('heal');
+        this.triggerShake(10, 0.25);
+        this.triggerFlash('#FDE047', 0.25);
+        this.pool.spawnBurst(defender.x, defender.y - 46, 28, '#FDE047', 90, 320, 4, 9, 0.55, this.settings.graphicsQuality, 'spark', -40);
+        this.pool.spawnFloatingText(
+          defender.x,
+          defender.y - 124,
+          `BÙA HỘ MỆNH! HỒI SINH (${Math.round(revPct * 100)}% HP)!`,
+          '#FDE047',
+          true,
+          1.3
+        );
       }
       if (this.isRaidCoop && defender.team === 0 && defender.hp <= 0 && !defender.isDowned) {
         const otherStanding = this.fighters.some((o) => o.team === 0 && o.index !== defender.index && o.hp > 0 && !o.isDowned);
@@ -12663,7 +14583,9 @@ export class GameEngine {
 
     // Knockback & Stun (if not Tanker immune or blocked)
     if (!blocked) {
-      const kbResist = (defender.tankerTimer > 0 ? 0 : 1 / defender.weight) * (defender.def.id === 'baoc' ? 0.7 : 1);
+      const kbResist =
+        (defender.tankerTimer > 0 ? 0 : 1 / defender.weight) *
+        (defender.def.id === 'baoc' ? 0.7 : defender.def.id === 'spiderman' ? 0.78 : 1);
       defender.vx = kbX * kbResist;
       if (kbY !== 0) {
         defender.vy = kbY * kbResist;
@@ -12734,8 +14656,8 @@ export class GameEngine {
       defender.juggleResetTimer = 2.0;
     }
 
-    // Rage Gain (Boss and Tower monsters do not build or use Rage)
-    if (this.config.rageEnabled) {
+    // Rage Gain (Boss, Tower monsters, and Burst damage do not build or grant Rage)
+    if (this.config.rageEnabled && skillId !== 'burst') {
       const weatherRage = this.config.weatherEffectsEnabled ? WEATHER_CATALOG[this.weather].rageGainMultiplier : 1;
       if (
         !attacker.isRageActive &&
@@ -12799,6 +14721,16 @@ export class GameEngine {
         this.hitStopTimer = 0.036;
         this.triggerShake(4.5, 0.12);
       }
+      // Monve Passive: every attack spawns a poison pool; C1/C2 apply dark purple screen wobble (1.8s, non-stacking)
+      if (attacker.def.id === 'monve' && attacker.index !== defender.index) {
+        const isC12 = skillId === 'monve_venom_volley' || skillId === 'monve_devour_cloud';
+        this.spawnMonvePoisonPool(attacker, defender.x, this.map.groundY, isC12 ? 56 : 42, isC12 ? 4.4 : 3.6, isC12, 0);
+        if (isC12) {
+          defender.monvePoisonScreenTimer = Math.min(2.0, Math.max(defender.monvePoisonScreenTimer, 1.8));
+          defender.poisonTimer = Math.max(defender.poisonTimer, 2.2);
+          defender.poisonDps = Math.max(defender.poisonDps || 0, (attacker.isRageActive ? 14 : 10) * 4.65);
+        }
+      }
     }
   }
 
@@ -12811,6 +14743,78 @@ export class GameEngine {
       if (pr.life <= 0) {
         if ((pr.kind === 'bomb' || pr.kind === 'tnt_minecart' || pr.kind === 'sukuna_fireball' || pr.kind === 'ice_meteor' || pr.kind === 'goku_platform') && pr.explodeRadius) {
           this.triggerProjectileExplosion(pr);
+        } else if (pr.kind === 'monve_venom_ball') {
+          const own = pr.ownerIndex >= 0 ? this.fighters[pr.ownerIndex] : undefined;
+          if (own) {
+            const tgt = this.getNearestEnemy(own);
+            const poolX = tgt ? tgt.x - Math.sign(tgt.x - pr.x || 1) * 58 : pr.x;
+            const glideVx = tgt ? Math.sign(tgt.x - poolX) * 140 : 0;
+            this.spawnMonvePoisonPool(own, poolX, this.map.groundY, own.isRageActive ? 92 : 76, 4.8, true, glideVx);
+          }
+        } else if (pr.kind === 'eni_blood_leech') {
+          // Missed leech -> spawn floating shadow orb
+          this.pool.spawnProjectile({
+            id: this.nextUid('eni_orb'),
+            ownerIndex: pr.ownerIndex,
+            skillId: pr.skillId,
+            castId: pr.castId,
+            element: 'shadow',
+            x: Math.max(60, Math.min(this.map.worldWidth - 60, pr.x)),
+            y: Math.min(this.map.groundY - 56, Math.max(110, pr.y)),
+            vx: 0,
+            vy: 0,
+            radius: 22,
+            damage: pr.damage * 0.55,
+            knockbackX: 120,
+            knockbackY: -120,
+            life: 0.55,
+            maxLife: 0.55,
+            color: '#4C0519',
+            kind: 'eni_shadow_orb',
+            gravity: 0,
+            bounces: 0,
+            piercing: true,
+            angle: 0,
+          });
+        } else if (pr.kind === 'eni_shadow_orb') {
+          const own = pr.ownerIndex >= 0 ? this.fighters[pr.ownerIndex] : undefined;
+          if (own) {
+            const tgt = this.getNearestEnemy(own);
+            const inRange = tgt && tgt.hp > 0 && Math.hypot(tgt.x - pr.x, tgt.y - 44 - pr.y) <= 560;
+            if (inRange && tgt) {
+              this.pool.spawnExplosion(pr.x, pr.y, 92, '#BE123C', this.settings.graphicsQuality);
+              for (const e of this.getEnemies(own, true)) {
+                if (e.hp > 0 && Math.hypot(e.x - pr.x, e.y - 44 - pr.y) <= 105) {
+                  this.applyDamage(own, e, pr.damage, 'eni_blood_leech', 'shadow', (e.x >= pr.x ? 1 : -1) * 140, -110, false, 0.25, false, false, pr.castId || 0);
+                }
+              }
+              const hAng = Math.atan2(tgt.y - 44 - pr.y, tgt.x - pr.x);
+              this.pool.spawnProjectile({
+                id: this.nextUid('eni_hleech'),
+                ownerIndex: pr.ownerIndex,
+                skillId: pr.skillId,
+                castId: pr.castId,
+                element: 'shadow',
+                x: pr.x,
+                y: pr.y,
+                vx: Math.cos(hAng) * 760,
+                vy: Math.sin(hAng) * 760,
+                radius: 14,
+                damage: pr.damage * 1.2,
+                knockbackX: 0,
+                knockbackY: -90,
+                life: 1.1,
+                maxLife: 1.1,
+                color: '#E11D48',
+                kind: 'eni_homing_leech',
+                gravity: 0,
+                bounces: 0,
+                piercing: false,
+                angle: hAng,
+                targetIdx: tgt.index,
+              });
+            }
+          }
         }
         pr.active = false;
         continue;
@@ -12971,6 +14975,39 @@ export class GameEngine {
         if (Math.random() < 0.45 && this.settings.combatEffects) {
           this.pool.spawnParticle(pr.x, pr.y + (Math.random() - 0.5) * 24, -pr.vx * 0.1, (Math.random() - 0.5) * 50, 3, '#F8FAFC', 0.18, 'spark', 0);
         }
+      } else if (pr.kind === 'monve_serpent_head' && !pr.aimGround) {
+        const sTarget = pr.targetIdx !== undefined && pr.targetIdx >= 0 ? this.fighters[pr.targetIdx] : owner ? this.getNearestEnemy(owner) : undefined;
+        if (sTarget && sTarget.hp > 0) {
+          const dx = sTarget.x - pr.x;
+          const dy = sTarget.y - 44 - pr.y;
+          const dist = Math.max(16, Math.hypot(dx, dy));
+          const spd = Math.max(760, Math.hypot(pr.vx, pr.vy));
+          const steer = Math.min(1, 10 * dt);
+          pr.vx += ((dx / dist) * spd - pr.vx) * steer;
+          pr.vy += ((dy / dist) * spd - pr.vy) * steer;
+          pr.angle = Math.atan2(pr.vy, pr.vx);
+        }
+      } else if (pr.kind === 'eni_homing_leech') {
+        const hTarget = pr.targetIdx !== undefined && pr.targetIdx >= 0 ? this.fighters[pr.targetIdx] : owner ? this.getNearestEnemy(owner) : undefined;
+        if (hTarget && hTarget.hp > 0) {
+          const dx = hTarget.x - pr.x;
+          const dy = hTarget.y - 44 - pr.y;
+          const dist = Math.max(16, Math.hypot(dx, dy));
+          const spd = 760;
+          const steer = Math.min(1, 11 * dt);
+          pr.vx += ((dx / dist) * spd - pr.vx) * steer;
+          pr.vy += ((dy / dist) * spd - pr.vy) * steer;
+          pr.angle = Math.atan2(pr.vy, pr.vx);
+        }
+      } else if (pr.kind === 'eni_bat') {
+        const own = owner;
+        if (own && own.hp > 0) {
+          const dx = own.x - pr.x;
+          const dy = own.y - 48 - pr.y;
+          const steer = Math.min(1, 9 * dt);
+          pr.vx += (dx * 6 - pr.vx) * steer;
+          pr.vy += (dy * 6 - pr.vy) * steer;
+        }
       }
 
       pr.vy += pr.gravity * dt;
@@ -13112,7 +15149,34 @@ export class GameEngine {
           pr.vy = -Math.abs(pr.vy) * 0.62;
           pr.bounces -= 1;
         } else {
-          if (pr.explodeRadius) this.triggerProjectileExplosion(pr);
+          if (pr.kind === 'monve_venom_ball' && owner) {
+            const tgt = this.getNearestEnemy(owner);
+            const poolX = tgt ? tgt.x - Math.sign(tgt.x - pr.x || 1) * 58 : pr.x;
+            const glideVx = tgt ? Math.sign(tgt.x - poolX) * 140 : 0;
+            this.spawnMonvePoisonPool(owner, poolX, this.map.groundY, owner.isRageActive ? 92 : 76, 4.8, true, glideVx);
+          } else if (pr.kind === 'monve_serpent_head' && owner) {
+            this.spawnMonvePoisonPool(owner, pr.x, this.map.groundY, owner.isRageActive ? 88 : 70, 5.0, false, 0);
+            if (pr.explodeRadius) this.triggerProjectileExplosion(pr);
+          } else if (pr.kind === 'eni_claw_slash' && owner) {
+            this.zones.push({
+              id: this.nextUid('eni_mark'),
+              ownerIndex: owner.index,
+              kind: 'eni_claw_mark',
+              x: Math.max(48, Math.min(this.map.worldWidth - 48, pr.x)),
+              y: this.map.groundY,
+              radius: owner.isRageActive ? 74 : 58,
+              life: 0.36,
+              maxLife: 0.36,
+              tickTimer: 99,
+              damagePerTick: 16 * (owner.isRageActive ? 1.25 : 1.0) * (owner.baseDamage / 45),
+              color: '#DC2626',
+              castId: pr.castId,
+              aimGround: pr.aimGround,
+              wallSide: 0,
+            });
+          } else if (pr.explodeRadius) {
+            this.triggerProjectileExplosion(pr);
+          }
           // Ice + Water puddle interaction -> create Frozen Patch!
           if (pr.element === 'ice' && this.config.weatherEffectsEnabled) {
             for (const z of this.zones) {
@@ -13128,6 +15192,29 @@ export class GameEngine {
         }
       }
 
+      // Eniugnstra C2 claw slashes stick to side walls and explode in crimson energy
+      if (pr.kind === 'eni_claw_slash' && owner && (pr.x <= 48 || pr.x >= this.map.worldWidth - 48)) {
+        const wallSide: -1 | 1 = pr.x <= 48 ? -1 : 1;
+        this.zones.push({
+          id: this.nextUid('eni_wmark'),
+          ownerIndex: owner.index,
+          kind: 'eni_claw_mark',
+          x: wallSide === -1 ? 42 : this.map.worldWidth - 42,
+          y: Math.min(this.map.groundY - 12, Math.max(90, pr.y)),
+          radius: owner.isRageActive ? 74 : 58,
+          life: 0.36,
+          maxLife: 0.36,
+          tickTimer: 99,
+          damagePerTick: 16 * (owner.isRageActive ? 1.25 : 1.0) * (owner.baseDamage / 45),
+          color: '#DC2626',
+          castId: pr.castId,
+          aimGround: pr.aimGround,
+          wallSide,
+        });
+        pr.active = false;
+        continue;
+      }
+
       // Out of world bounds
       if (pr.kind === 'tnt_minecart' && (pr.x <= 36 || pr.x >= this.map.worldWidth - 36)) {
         this.triggerProjectileExplosion(pr);
@@ -13139,10 +15226,10 @@ export class GameEngine {
         continue;
       }
 
-      // Graviton gravity field destroys enemy projectiles
+      // Graviton gravity field / crater destroys enemy projectiles
       for (const z of this.zones) {
         if (
-          z.kind === 'gravity_field' &&
+          (z.kind === 'gravity_field' || (z.kind === 'grav_crater' && z.isUltimate)) &&
           this.isEnemyOwner(z.ownerIndex, pr.ownerIndex) &&
           !pr.sweepsEntities &&
           pr.kind !== 'volcano_magma'
@@ -13370,6 +15457,88 @@ export class GameEngine {
                 true,
                 1.08
               );
+            }
+            if (pr.kind === 'spider_web_shot') {
+              target.spiderWebTrapTimer = Math.max(target.spiderWebTrapTimer, 1.85);
+              target.rootTimer = Math.max(target.rootTimer, 1.85 * target.statusResistFactor);
+              this.pool.spawnBurst(target.x, target.y - 46, 14, '#F8FAFC', 60, 190, 3, 6, 0.36, this.settings.graphicsQuality, 'circle', 0);
+              this.pool.spawnFloatingText(target.x, target.y - 114, 'BỊ MÀNG TƠ TRÓI & CHOÁNG!', '#F8FAFC', true, 1.12);
+            } else if (pr.kind === 'spider_barrage_web') {
+              const pushDir = pr.vx >= 0 ? 1 : -1;
+              const wallX = pushDir > 0 ? this.map.worldWidth - 58 : 58;
+              target.x = wallX;
+              target.vx = 0;
+              target.spiderWallPinTimer = Math.max(target.spiderWallPinTimer, 1.75);
+              target.rootTimer = Math.max(target.rootTimer, 1.75 * target.statusResistFactor);
+              this.pool.spawnBurst(wallX, target.y - 46, 18, '#F8FAFC', 80, 250, 4, 8, 0.42, this.settings.graphicsQuality, 'spark', 0);
+              this.pool.spawnFloatingText(wallX, target.y - 120, 'ÉP DÍNH TƯỜNG! CHOÁNG!', '#EF4444', true, 1.18);
+            } else if (pr.kind === 'monve_serpent_head') {
+              this.spawnMonvePoisonPool(owner, target.x, this.map.groundY, owner.isRageActive ? 88 : 68, 4.8, false, 0);
+            } else if (pr.kind === 'eni_claw_slash') {
+              const cid = pr.castId || 0;
+              if (cid > 0) {
+                let s = this.eniClawSlashHits.get(cid);
+                if (!s) {
+                  s = new Set<number>();
+                  this.eniClawSlashHits.set(cid, s);
+                }
+                s.add(target.index);
+              }
+              if (!pr.aimGround && Math.abs(target.x - owner.x) < 220) {
+                target.vx = (target.x >= owner.x ? 1 : -1) * 420;
+                target.vy = -120;
+              }
+            } else if (pr.kind === 'eni_blood_leech') {
+              // HIT: pull close, root 0.4s (+0.2s if airborne), disable Burst 2s, spawn 5 orbiting orbs, split on multi-enemies
+              target.x = Math.max(54, Math.min(this.map.worldWidth - 54, owner.x + owner.facing * 72));
+              target.y = Math.min(target.y, owner.y);
+              target.vx = 0;
+              target.vy = 0;
+              const airBonus = !target.grounded ? 0.2 : 0;
+              target.rootTimer = Math.max(target.rootTimer, (0.4 + airBonus) * target.statusResistFactor);
+              if (airBonus > 0) {
+                target.stunTimer = Math.max(target.stunTimer, (0.45 + airBonus) * target.statusResistFactor);
+              }
+              target.eniBurstLockTimer = Math.max(target.eniBurstLockTimer, 2.0);
+              target.eniLeechOrbsTimer = 1.3;
+              target.eniLeechOrbsTick = 0.2;
+              target.eniLeechOrbsOwnerIdx = owner.index;
+              target.eniLeechOrbsCastId = pr.castId || 0;
+              this.pool.spawnFloatingText(target.x, target.y - 122, airBonus > 0 ? 'KHÓA BURST 2s! (+0.2s CHOÁNG)' : 'KHÓA BURST 2s!', '#FB7185', true, 1.15);
+              if ((pr.splitDepth || 0) < 1) {
+                const others = this.getEnemies(owner, true).filter((e) => e.index !== target.index && e.hp > 0);
+                for (const other of others.slice(0, 2)) {
+                  const sAng = Math.atan2(other.y - 44 - pr.y, other.x - pr.x);
+                  this.pool.spawnProjectile({
+                    id: this.nextUid('eni_split_leech'),
+                    ownerIndex: owner.index,
+                    skillId: pr.skillId,
+                    castId: pr.castId,
+                    element: 'shadow',
+                    x: pr.x,
+                    y: pr.y,
+                    vx: Math.cos(sAng) * 780,
+                    vy: Math.sin(sAng) * 780,
+                    radius: 15,
+                    damage: pr.damage * 0.68,
+                    knockbackX: 0,
+                    knockbackY: 0,
+                    life: 0.85,
+                    maxLife: 0.85,
+                    color: '#E11D48',
+                    kind: 'eni_blood_leech',
+                    gravity: 0,
+                    bounces: 0,
+                    piercing: false,
+                    angle: sAng,
+                    splitDepth: 1,
+                  });
+                }
+              }
+            } else if (pr.kind === 'eni_homing_leech') {
+              target.vx = Math.sign(owner.x - target.x) * 260;
+              target.eniBurstLockTimer = Math.max(target.eniBurstLockTimer, 1.0);
+              this.applyHeal(owner, 18);
             }
             if (pr.slowDuration) target.slowTimer = Math.max(target.slowTimer, pr.slowDuration);
             if (pr.freezeDuration) {
@@ -13759,14 +15928,14 @@ export class GameEngine {
             m.rootTimer = Math.max(m.rootTimer || 0, 4.0);
           }
         }
-      } else if (z.kind === 'gravity_field' && owner) {
+      } else if ((z.kind === 'gravity_field' || z.kind === 'grav_crater') && owner) {
         for (const enemy of enemies) {
-          if (enemy.megumiShadowTimer <= 0 && Math.abs(enemy.x - z.x) < z.radius) {
+          if (enemy.megumiShadowTimer <= 0 && Math.abs(enemy.x - z.x) < z.radius && enemy.y >= z.y - 110) {
             enemy.slowTimer = Math.max(enemy.slowTimer, 0.25);
           }
         }
         for (const m of this.minions) {
-          if (this.isEnemyOwner(z.ownerIndex, m.ownerIndex) && Math.abs(m.x - z.x) < z.radius) {
+          if (this.isEnemyOwner(z.ownerIndex, m.ownerIndex) && Math.abs(m.x - z.x) < z.radius && m.y >= z.y - 110) {
             m.slowTimer = Math.max(m.slowTimer || 0, 0.25);
           }
         }
@@ -14160,18 +16329,44 @@ export class GameEngine {
               }
             }
           }
-        } else if (z.kind === 'black_hole' || z.kind === 'gravity_field') {
-          z.tickTimer = 0.45;
+        } else if (z.kind === 'monve_poison_pool') {
+          z.tickTimer = 0.46;
+          z.x = Math.max(z.radius * 0.5 + 16, Math.min(this.map.worldWidth - z.radius * 0.5 - 16, z.x));
+          if (Math.random() < 0.5 && this.settings.combatEffects) {
+            this.pool.spawnParticle(
+              z.x + (Math.random() - 0.5) * z.radius * 1.4,
+              z.y - 4,
+              (Math.random() - 0.5) * 22,
+              -38 - Math.random() * 28,
+              3 + Math.random() * 3,
+              '#C084FC',
+              0.38,
+              'circle',
+              0
+            );
+          }
+          for (const enemy of enemies) {
+            if (enemy.hp > 0 && Math.abs(enemy.x - z.x) < z.radius && enemy.y >= z.y - 54) {
+              this.applyDamage(owner, enemy, z.damagePerTick, z.isVenomC12 ? 'monve_venom_volley' : 'monve_pool', 'shadow', 0, 0, false, 0, false, false, z.castId || 0);
+              enemy.poisonTimer = Math.max(enemy.poisonTimer, 2.0);
+              enemy.poisonDps = Math.max(enemy.poisonDps || 0, (owner.isRageActive ? 14 : 10) * 4.65);
+              if (z.isVenomC12) {
+                enemy.monvePoisonScreenTimer = Math.min(2.0, Math.max(enemy.monvePoisonScreenTimer, 1.8));
+              }
+            }
+          }
+        } else if (z.kind === 'black_hole' || z.kind === 'gravity_field' || z.kind === 'grav_crater') {
+          z.tickTimer = z.kind === 'grav_crater' ? 0.65 : 0.45;
           if (z.damagePerTick > 0) {
             const canonicalId = z.kind === 'black_hole' ? 'grav_hole' : 'grav_field';
             for (const enemy of enemies) {
-              if (enemy.hp > 0 && Math.abs(enemy.x - z.x) < z.radius) {
-                this.applyDamage(owner, enemy, z.damagePerTick, canonicalId, 'chaos', 0, 0, false, 0, false, false, z.castId || 0);
+              if (enemy.hp > 0 && Math.abs(enemy.x - z.x) < z.radius && (z.kind !== 'grav_crater' || enemy.y >= z.y - 110)) {
+                this.applyDamage(owner, enemy, z.damagePerTick, canonicalId, 'gravity', 0, 0, false, 0, false, false, z.castId || 0);
               }
             }
             for (const m of this.minions) {
-              if (this.isEnemyOwner(z.ownerIndex, m.ownerIndex) && Math.abs(m.x - z.x) < z.radius) {
-                this.applyDamageToMinion(owner, m, z.damagePerTick, 'chaos', 0, 0, 0, false);
+              if (this.isEnemyOwner(z.ownerIndex, m.ownerIndex) && Math.abs(m.x - z.x) < z.radius && (z.kind !== 'grav_crater' || m.y >= z.y - 110)) {
+                this.applyDamageToMinion(owner, m, z.damagePerTick, 'gravity', 0, 0, 0, false);
               }
             }
           }
@@ -14240,6 +16435,86 @@ export class GameEngine {
               this.applyDamageToMinion(owner, m, z.damagePerTick, 'explosive', dir * 260, -280, 0.3, false);
             }
           }
+        } else if (z.kind === 'grav_asteroid_warn' && owner) {
+          // Massive asteroid impact -> break nearby platforms, huge explosion & spawn giant crater!
+          this.playSfx('explosion');
+          this.triggerShake(18, 0.55);
+          this.screenFlashAlpha = Math.max(this.screenFlashAlpha, 0.52);
+          this.screenFlashColor = '#C084FC';
+          owner.gravDistortTimer = Math.max(owner.gravDistortTimer, 0.45);
+          owner.gravDistortMax = 0.78;
+          this.pool.spawnExplosion(z.x, z.y - 24, z.radius * 1.35, '#9333EA', this.settings.graphicsQuality);
+          this.pool.spawnBurst(
+            z.x,
+            z.y - 18,
+            34,
+            '#E879F9',
+            140,
+            460,
+            5,
+            12,
+            0.65,
+            this.settings.graphicsQuality,
+            'spark',
+            420
+          );
+          // Break nearby destructible platforms
+          for (let pi = 0; pi < this.map.platforms.length; pi++) {
+            if ((this.platformBrokenTimers[pi] || 0) > 0) continue;
+            const plat = this.map.platforms[pi];
+            const px = getPlatformDynamicX(plat, this.globalTime) + plat.w * 0.5;
+            if (Math.abs(px - z.x) < z.radius + plat.w * 0.35 && Math.abs(plat.y - z.y) < 120) {
+              this.platformBrokenTimers[pi] = 10;
+              owner.platformsBroken += 1;
+            }
+          }
+          const astRadSq = (z.radius + 18) * (z.radius + 18);
+          for (const enemy of enemies) {
+            const dx = enemy.x - z.x;
+            const dy = enemy.y - 40 - z.y;
+            if (enemy.hp > 0 && dx * dx + dy * dy <= astRadSq) {
+              const dir = enemy.x >= z.x ? 1 : -1;
+              this.applyDamage(
+                owner,
+                enemy,
+                z.damagePerTick,
+                'grav_field',
+                'gravity',
+                dir * 420,
+                -520,
+                true,
+                0.75,
+                Boolean(z.guardBreak),
+                false,
+                z.castId || 0
+              );
+            }
+          }
+          for (const m of this.minions) {
+            if (!this.isEnemyOwner(z.ownerIndex, m.ownerIndex)) continue;
+            const dx = m.x - z.x;
+            const dy = m.y - 26 - z.y;
+            if (dx * dx + dy * dy <= astRadSq) {
+              const dir = m.x >= z.x ? 1 : -1;
+              this.applyDamageToMinion(owner, m, z.damagePerTick, 'gravity', dir * 420, -480, 0.75, true);
+            }
+          }
+          // Spawn giant persistent impact crater
+          this.zones.push({
+            id: `grav_crater_${this.globalTime}`,
+            ownerIndex: z.ownerIndex,
+            kind: 'grav_crater',
+            x: z.x,
+            y: z.y,
+            radius: z.radius * 0.95,
+            life: 6.5,
+            maxLife: 6.5,
+            tickTimer: 0.65,
+            damagePerTick: owner.isRageActive ? 14 : 7,
+            color: '#7C3AED',
+            isUltimate: owner.isRageActive,
+            castId: z.castId,
+          });
         } else if (z.kind === 'black_hole' && owner) {
           this.playSfx('explosion');
           this.pool.spawnExplosion(z.x, z.y, z.radius, '#8B5CF6', this.settings.graphicsQuality);
@@ -14259,6 +16534,29 @@ export class GameEngine {
             if (dx * dx + dy * dy < holeRadSq) {
               const dir = m.x >= z.x ? 1 : -1;
               this.applyDamageToMinion(owner, m, 65, 'gravity', dir * 320, -340, 0.4, false);
+            }
+          }
+        } else if (z.kind === 'eni_claw_mark' && owner) {
+          this.playSfx('explosion');
+          this.pool.spawnExplosion(z.x, z.y - 16, z.radius * 1.15, '#DC2626', this.settings.graphicsQuality);
+          const hitSet = z.castId ? this.eniClawSlashHits.get(z.castId) : undefined;
+          for (const enemy of enemies) {
+            const dist = Math.hypot(enemy.x - z.x, (enemy.y - 40) - z.y);
+            if (enemy.hp > 0 && dist <= z.radius + 26) {
+              const bothHit = Boolean(hitSet && hitSet.has(enemy.index));
+              const dmg = bothHit ? z.damagePerTick * 1.3 : z.damagePerTick;
+              let kbX: number;
+              if (z.aimGround && Math.abs(enemy.x - owner.x) > 190) {
+                // Aimed at ground while enemy is far: knock back toward owner or sideways!
+                const towardOwner = Math.sign(owner.x - enemy.x) || 1;
+                kbX = Math.abs(enemy.x - z.x) < 28 ? towardOwner * 460 : Math.sign(enemy.x - z.x) * 380;
+              } else {
+                kbX = Math.sign(enemy.x - z.x || owner.facing) * 280;
+              }
+              this.applyDamage(owner, enemy, dmg, 'eni_crimson_claws', 'shadow', kbX, -230, bothHit, 0.25, false, false, z.castId || 0);
+              if (bothHit) {
+                this.pool.spawnFloatingText(enemy.x, enemy.y - 110, 'CHÉM + NỔ! (+30%)', '#FB7185', true, 1.08);
+              }
             }
           }
         }
@@ -14359,6 +16657,7 @@ export class GameEngine {
         const moveDx = targetX - m.x;
         const moveDir: 1 | -1 = moveDx >= 0 ? 1 : -1;
         let speed = m.kind === 'shadow_clone' ? 350 : 275;
+        if (owner.nohnDomainTimer > 0) speed *= 1.5;
         if ((m.slowTimer || 0) > 0) speed *= 0.58;
 
         if (dist > 40 || (enemy.y < m.y - 48 && Math.abs(moveDx) > 22)) {
@@ -14459,11 +16758,13 @@ export class GameEngine {
       // Only deal melee damage when not stunned/frozen/time-stopped AND physically close BOTH horizontally & vertically!
       if (!incapacitated && dist <= 46 && vertDiff <= 50 && m.attackCooldown <= 0 && enemy.hp > 0) {
         m.attackCooldown = 0.85;
+        const shadowDmgMult = owner.def.id === 'nohnmacguns' ? 2.0 : 1.0;
+        const domainMult = owner.nohnDomainTimer > 0 ? 1.5 : 1.0;
         this.applyDamage(
           owner,
           enemy,
-          m.damage,
-          'ninja_clones',
+          m.damage * shadowDmgMult * domainMult,
+          owner.def.id === 'nohnmacguns' ? 'nohn_summon_shadows' : 'ninja_clones',
           'shadow',
           m.facing * 95,
           -60,
@@ -14828,6 +17129,8 @@ export class GameEngine {
       f.aceBreathCastId = 0;
       f.burstUsedThisRound = false;
       f.burstFxTimer = 0;
+      f.burstCooldown = 0;
+      f.reviveChargesLeft = f.reviveChargesPerRound;
       f.jbSlashTimer = 0;
       f.jbSlamTimer = 0;
       f.jbSlamTicks = 0;
@@ -14843,7 +17146,67 @@ export class GameEngine {
       f.jbCounterTimer = 0;
       f.jbBleedTimer = 0;
       f.jbBleedDps = 0;
+      f.spiderWebTrapTimer = 0;
+      f.spiderWallPinTimer = 0;
+      f.spiderSwingTimer = 0;
+      f.spiderSwingAnchorX = 0;
+      f.spiderSwingAnchorY = 0;
+      f.spiderBarrageTimer = 0;
+      f.spiderBuffTimer = 0;
+      f.spiderMaxTimer = 0;
+      f.spiderMaxStep = 0;
+      f.spiderMaxTargetIdx = -1;
+      f.spiderMaxCastId = 0;
+      f.gravC1Phase = 0;
+      f.gravC1Charge = 0;
+      f.gravC1Timer = 0;
+      f.gravC1CastId = 0;
+      f.gravC1PullHitDone = false;
+      f.gravDistortTimer = 0;
+      f.gravDistortMax = 0.78;
+      f.gravC2Active = false;
+      f.gravC2HoldTime = 0;
+      f.gravC2FireTimer = 0;
+      f.gravC2CastId = 0;
+      f.gravC3BeamTimer = 0;
+      f.monvePoisonScreenTimer = 0;
+      f.monveCloudTimer = 0;
+      f.monveCloudTick = 0;
+      f.monveDevouredByIdx = -1;
+      f.monveDevourTimer = 0;
+      f.monveDevourTargetIdx = -1;
+      f.monveBurrowTimer = 0;
+      f.monveBurrowTargetX = 0;
+      f.monveBurrowCastId = 0;
+      f.monveVolleyRemaining = 0;
+      f.monveVolleyTimer = 0;
+      f.monveVolleyCastId = 0;
+      f.monveVolleyMissedCount = 0;
+      f.eniShield = 0;
+      f.eniGrabTimer = 0;
+      f.eniGrabTargetIdx = -1;
+      f.eniGrabTick = 0;
+      f.eniGrabCastId = 0;
+      f.eniClawTimer = 0;
+      f.eniClawRemaining = 0;
+      f.eniClawAimGround = false;
+      f.eniClawCastId = 0;
+      f.eniBurstLockTimer = 0;
+      f.eniLeechOrbsTimer = 0;
+      f.eniLeechOrbsTick = 0;
+      f.eniLeechOrbsOwnerIdx = -1;
+      f.eniLeechOrbsCastId = 0;
+      f.nohnFearTimer = 0;
+      f.nohnStealthCritReady = false;
+      f.nohnMutilateTimer = 0;
+      f.nohnMutilateTick = 0;
+      f.nohnMutilateRemaining = 0;
+      f.nohnMutilateTargetIdx = -1;
+      f.nohnMutilateCastId = 0;
+      f.nohnDomainTimer = 0;
+      f.nohnShadowArmyCount = f.nohnShadowArmy.length;
     }
+    this.eniClawSlashHits.clear();
     this.raidBlessingCooldown = 9;
     this.resetStageHazards();
     this.emitHud();
@@ -14889,9 +17252,11 @@ export class GameEngine {
     const raidClearTimeMs = this.isRaidCoop && winner === 'p1' ? Math.max(1000, Math.round(this.matchElapsed * 1000)) : undefined;
     let raidContributions: MatchResult['raidContributions'];
     let ticketsEarned = 0;
+    let forgeShardsEarned = 0;
 
     if (this.isRaidCoop) {
       if (winner === 'p1') {
+        forgeShardsEarned = RAID_BALANCE.REWARDS.COOP_SHARDS_PER_PLAYER;
         const playerCount = Math.max(2, Math.min(4, redTeam.length));
         const basePool =
           RAID_BALANCE.REWARDS.COOP_POOL_BASE +
@@ -14920,7 +17285,7 @@ export class GameEngine {
         if (localEntry) {
           ticketsEarned = Math.max(0, Math.floor(localEntry.ticketsAwarded ?? 0));
           breakdown.push({
-            label: `Thưởng Raid Boss Co-op (${Math.round(localEntry.shareRatio * 100)}% sát thương, trần 4.000 Xu)`,
+            label: `Thưởng Raid Boss Co-op (chia đều ${Math.round(localEntry.shareRatio * 100)}%, tổng 12.000 Xu)`,
             amount: localEntry.coinsAwarded,
           });
         }
@@ -14939,12 +17304,21 @@ export class GameEngine {
                 : 'Chế độ 1v1 Đối Kháng (Không thưởng xu)',
         amount: 0,
       });
+    } else if (this.config.weeklyChallengeKey) {
+      breakdown.push({
+        label:
+          winner === 'p1'
+            ? 'Thử Thách Tuần (thưởng & xếp hạng được ghi nhận riêng theo tuần)'
+            : 'Thử Thách Tuần chưa hoàn thành (hãy thử lại để ghi danh BXH)',
+        amount: 0,
+      });
     } else if (winner !== 'p1') {
       breakdown.push({ label: 'Thất bại / Hòa (Chỉ thắng Bot/Boss mới nhận xu)', amount: 0 });
     } else if (this.config.mode === 'boss') {
       // Solo Boss rewards: thưởng tăng dần Easy → Expert (Hard: +5 vé, Expert: +10 vé)
       const rw = RAID_BALANCE.SOLO_REWARDS[diff] ?? RAID_BALANCE.SOLO_REWARDS.normal;
       ticketsEarned = rw.tickets || 0;
+      forgeShardsEarned = rw.forgeShards || 0;
       const t = this.matchElapsed;
       const speedBonus =
         t <= rw.speedSec[0] ? rw.speedCoins[0] : t <= rw.speedSec[1] ? rw.speedCoins[1] : 0;
@@ -15152,6 +17526,7 @@ export class GameEngine {
       p2Stats: sumTeamStats(blueTeam),
       coinsEarned,
       ticketsEarned: ticketsEarned > 0 ? ticketsEarned : undefined,
+      forgeShardsEarned: forgeShardsEarned > 0 ? forgeShardsEarned : undefined,
       coinBreakdown: breakdown,
       unlockedAchievements: unlockedAch,
       p1MinHpPct: this.p1MinHpPct,
@@ -15171,6 +17546,11 @@ export class GameEngine {
       highlights: highlights && highlights.length > 0 ? highlights : undefined,
       koHighlight,
       matchToken: this.config.matchToken,
+      weeklyChallengeKey: this.config.weeklyChallengeKey,
+      weeklyChallengeClearMs:
+        this.config.weeklyChallengeKey && winner === 'p1'
+          ? Math.max(1000, Math.round(this.matchElapsed * 1000))
+          : undefined,
     });
   }
 
@@ -15228,6 +17608,36 @@ export class GameEngine {
         color: '#EF4444',
       });
     }
+    if (f.reviveChargesLeft > 0) {
+      f.buffs.push({
+        id: 'revive_charm',
+        name: `Hộ Mệnh (${Math.round((f.reviveHpRatio || 0.3) * 100)}% HP)`,
+        type: 'buff',
+        remaining: 99,
+        duration: 99,
+        color: '#FDE047',
+      });
+    }
+    if (f.spiderBuffTimer > 0) {
+      f.buffs.push({
+        id: 'spider_buff',
+        name: 'Cường Hóa (14 HP/s · +Tốc · +DMG)',
+        type: 'buff',
+        remaining: f.spiderBuffTimer,
+        duration: 4,
+        color: '#EF4444',
+      });
+    }
+    if (f.spiderWebTrapTimer > 0 || f.spiderWallPinTimer > 0) {
+      f.buffs.push({
+        id: 'spider_web_trap',
+        name: f.spiderWallPinTimer > 0 ? 'Dính Tường (Choáng)' : 'Kẹt Màng Tơ',
+        type: 'debuff',
+        remaining: Math.max(f.spiderWebTrapTimer, f.spiderWallPinTimer),
+        duration: 1.85,
+        color: '#E2E8F0',
+      });
+    }
     if (f.megumiShadowTimer > 0) {
       f.buffs.push({ id: 'megumi_shadow', name: 'Độn Bóng', type: 'buff', remaining: f.megumiShadowTimer, duration: 7, color: '#38BDF8' });
     }
@@ -15279,6 +17689,30 @@ export class GameEngine {
     }
     if (f.poisonTimer > 0) {
       f.buffs.push({ id: 'poison', name: 'Ngộ Độc', type: 'debuff', remaining: f.poisonTimer, duration: 4, color: '#84CC16' });
+    }
+    if (f.monvePoisonScreenTimer > 0) {
+      f.buffs.push({ id: 'monve_dizzy', name: 'Độc Tím Chao Đảo', type: 'debuff', remaining: f.monvePoisonScreenTimer, duration: 2.0, color: '#C084FC' });
+    }
+    if (f.monveDevouredByIdx >= 0) {
+      f.buffs.push({ id: 'monve_devour', name: 'Bị Nuốt Chửng', type: 'debuff', remaining: 1.0, duration: 1.0, color: '#E879F9' });
+    }
+    if (f.eniBurstLockTimer > 0) {
+      f.buffs.push({ id: 'eni_burst_lock', name: 'Khóa Burst', type: 'debuff', remaining: f.eniBurstLockTimer, duration: 2.0, color: '#FB7185' });
+    }
+    if (f.eniShield > 0) {
+      f.buffs.push({ id: 'eni_shield', name: `Khiên Máu (${Math.round(f.eniShield)})`, type: 'buff', remaining: 9, duration: 9, color: '#EF4444' });
+    }
+    if (f.nohnFearTimer > 0) {
+      f.buffs.push({ id: 'nohn_fear', name: 'Sợ Hãi (-50% Chỉ Số)', type: 'debuff', remaining: f.nohnFearTimer, duration: 4.5, color: '#A78BFA' });
+    }
+    if (f.nohnDomainTimer > 0) {
+      f.buffs.push({ id: 'nohn_domain', name: 'Lãnh Địa (+50% Bóng)', type: 'buff', remaining: f.nohnDomainTimer, duration: 7.0, color: '#38BDF8' });
+    }
+    if (f.nohnStealthCritReady) {
+      f.buffs.push({ id: 'nohn_stealth_crit', name: 'Ẩn Thân Chí Mạng', type: 'buff', remaining: Math.max(0.1, f.invisTimer), duration: 4.0, color: '#67E8F9' });
+    }
+    if (f.nohnShadowArmyCount > 0) {
+      f.buffs.push({ id: 'nohn_army', name: `Kho Bóng (${f.nohnShadowArmyCount})`, type: 'buff', remaining: 9, duration: 9, color: '#6366F1' });
     }
     if (f.sleepTimer > 0) {
       f.buffs.push({
@@ -15464,12 +17898,73 @@ export class GameEngine {
     }
   }
 
+  private spawnMonvePoisonPool(
+    owner: FighterEntity,
+    x: number,
+    y: number,
+    radius: number,
+    life: number,
+    isVenomC12: boolean,
+    vx = 0
+  ): void {
+    const MONVE_MAX_POOLS = 8;
+    const MONVE_POOL_MAX_RADIUS = 115;
+    const MONVE_POOL_MAX_LIFE = 5.5;
+    const clampedR = Math.min(MONVE_POOL_MAX_RADIUS, Math.max(30, radius));
+    const clampedL = Math.min(MONVE_POOL_MAX_LIFE, Math.max(1.5, life));
+    const clampedX = Math.max(clampedR * 0.5 + 18, Math.min(this.map.worldWidth - clampedR * 0.5 - 18, x));
+    // Try merging with nearby poison pool
+    for (const z of this.zones) {
+      if (z.kind === 'monve_poison_pool' && z.ownerIndex === owner.index && Math.abs(z.x - clampedX) <= z.radius + clampedR + 24) {
+        z.x = (z.x + clampedX) * 0.5;
+        z.radius = Math.min(MONVE_POOL_MAX_RADIUS, Math.hypot(z.radius, clampedR * 0.65));
+        z.life = Math.min(MONVE_POOL_MAX_LIFE, Math.max(z.life, clampedL) + 0.65);
+        z.maxLife = Math.max(z.maxLife, z.life);
+        z.isVenomC12 = Boolean(z.isVenomC12 || isVenomC12);
+        if (vx !== 0) z.vx = vx * 0.7;
+        return;
+      }
+    }
+    // Enforce hard pool cap for mobile performance
+    const poolIndices: number[] = [];
+    for (let i = 0; i < this.zones.length; i++) {
+      if (this.zones[i].kind === 'monve_poison_pool') poolIndices.push(i);
+    }
+    while (poolIndices.length >= MONVE_MAX_POOLS) {
+      const oldest = poolIndices.shift()!;
+      this.zones.splice(oldest, 1);
+      for (let k = 0; k < poolIndices.length; k++) poolIndices[k] -= 1;
+    }
+    this.zones.push({
+      id: this.nextUid('mv_pool'),
+      ownerIndex: owner.index,
+      kind: 'monve_poison_pool',
+      x: clampedX,
+      y,
+      radius: clampedR,
+      life: clampedL,
+      maxLife: clampedL,
+      tickTimer: 0.25,
+      damagePerTick: (owner.isRageActive ? 14 : 10) * (owner.baseDamage / 45),
+      color: isVenomC12 ? '#A855F7' : '#7E22CE',
+      isVenomC12,
+      vx,
+    });
+  }
+
   private applyHeal(f: FighterEntity, amount: number): number {
     if (f.hp <= 0 || amount <= 0) return 0;
     const mult = f.antiHealTimer > 0 ? Math.max(0.15, 1 - f.antiHealFactor) : 1;
     const eff = amount * mult;
     const prev = f.hp;
-    f.hp = Math.min(f.maxHp, f.hp + eff);
+    const rawNext = f.hp + eff;
+    f.hp = Math.min(f.maxHp, rawNext);
+    // Eniugnstra Passive (Khát Máu): overheal converts into blood shield, capped at 10% maxHp
+    if (f.def.id === 'eniugnstra' && rawNext > f.maxHp) {
+      const overheal = rawNext - f.maxHp;
+      const cap = Math.round(f.maxHp * 0.1);
+      f.eniShield = Math.min(cap, f.eniShield + overheal);
+    }
     if (f.def.id === 'gojo' && f.infinityUsedThisRound && f.hp > f.maxHp * 0.4) {
       f.infinityUsedThisRound = false;
       this.pool.spawnFloatingText(f.x, f.y - 108, 'HỒI VÔ HẠ HẠN!', '#38BDF8', true, 1.05);
@@ -15539,10 +18034,22 @@ export class GameEngine {
         ryuNicePoseTimer: f.ryuNicePoseTimer,
         roundsWon: f.roundsWon,
         burstUsedThisRound: f.burstUsedThisRound,
+        burstActive: f.burstFxTimer > 0,
+        burstCooldown: Math.max(0, Math.round(f.burstCooldown * 10) / 10),
+        isBlocking: f.isBlocking,
+        x: Math.round(f.x),
+        y: Math.round(f.y),
         juggleHitsTaken: f.juggleHitsTaken,
+        eniShield: Math.round(f.eniShield),
+        eniBurstLockTimer: Math.max(0, Math.round(f.eniBurstLockTimer * 10) / 10),
+        nohnFearTimer: Math.max(0, Math.round(f.nohnFearTimer * 10) / 10),
+        nohnDomainTimer: Math.max(0, Math.round(f.nohnDomainTimer * 10) / 10),
+        nohnShadowArmyCount: f.nohnShadowArmyCount,
         canBurst:
           f.def.id !== RAID_BOSS_ID &&
           !(this.isTowerMonsterFloor && f.team === 1) &&
+          f.burstCooldown <= 0 &&
+          f.eniBurstLockTimer <= 0 &&
           (f.isRageActive ? f.rage >= 25 : f.rage >= 50),
         counterStatus: rel.relation,
         counterReason: rel.reason,
@@ -15604,6 +18111,8 @@ export class GameEngine {
       isMatchOver: this.isMatchOver,
       frameData: this.config.mode === 'practice' && this.trainingOptions.showFrameData ? this.lastFrameData : null,
       netcodeStats: this.isOnlineGuest ? this.netcode.getStats(this.localRttMs) : null,
+      isWeeklyChallenge: Boolean(this.config.weeklyChallengeKey),
+      matchElapsed: this.config.weeklyChallengeKey ? this.matchElapsed : undefined,
     };
   }
 

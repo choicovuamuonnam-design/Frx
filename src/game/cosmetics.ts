@@ -8,7 +8,11 @@ export type NameplateStyle =
   | 'solar_ember'
   | 'holly_ribbon'
   | 'moonlit_petals'
-  | 'velvet_frost';
+  | 'velvet_frost'
+  | 'cyber_wolf'
+  | 'white_wolf_eye'
+  | 'solar_wind'
+  | 'loading_spinner';
 
 export type DiscordFrameEffect =
   | 'sakura'
@@ -27,7 +31,9 @@ export type DiscordFrameEffect =
   | 'silver_briar'
   | 'starlight_lace'
   | 'mythical_exclusive'
-  | 'duck_exclusive';
+  | 'duck_exclusive'
+  | 'moonlight_wolf'
+  | 'burning_eclipse';
 
 export interface CosmeticDef {
   id: string;
@@ -298,6 +304,31 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
     frameBadge: 'BẠCH HỒNG',
     discordEffect: 'silver_briar',
   },
+  // ---- New Atmospheric Profile Frames (1150 - 1200 xu) ----
+  {
+    id: 'frame_burning_eclipse',
+    name: 'Khung Nhật Thực Bốc Cháy',
+    category: 'profile_frame',
+    price: 1150,
+    description: 'Đám mây lửa cam đỏ cuộn trào hai đầu hồ sơ với vòng Nhật Thực vàng rực lơ lửng phía trên. 0% PvP.',
+    primaryColor: '#F59E0B',
+    secondaryColor: '#7C2D12',
+    frameClass: 'ring-2 ring-amber-500/85 shadow-[0_0_34px_rgba(245,158,11,0.52),0_0_18px_rgba(194,65,12,0.4)] border-orange-500/80',
+    frameBadge: 'NHẬT THỰC',
+    discordEffect: 'burning_eclipse',
+  },
+  {
+    id: 'frame_moonlight_wolf',
+    name: 'Khung Sói Trăng Tròn',
+    category: 'profile_frame',
+    price: 1200,
+    description: 'Bạch Lang ngước hú dưới vầng trăng tròn huyền ảo giữa bầu trời đêm đầy sao và làn mây mờ. 0% PvP.',
+    primaryColor: '#E9D5FF',
+    secondaryColor: '#312E59',
+    frameClass: 'ring-2 ring-purple-200/85 shadow-[0_0_36px_rgba(216,180,254,0.55),0_0_18px_rgba(248,250,252,0.3)] border-indigo-200/80',
+    frameBadge: 'BẠCH LANG',
+    discordEffect: 'moonlight_wolf',
+  },
 
   // ===================== VICTORY / FINISHER EFFECTS =====================
   {
@@ -473,6 +504,47 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
     primaryColor: '#F5F3FF',
     secondaryColor: '#C4B5FD',
     nameplateStyle: 'moonlit_petals',
+  },
+  // ---- New Signature Nameplates (700 - 1100 xu) ----
+  {
+    id: 'nameplate_loading_spinner',
+    name: 'Bảng Tên: Đang Tải...',
+    category: 'nameplate',
+    price: 700,
+    description: 'Nền xanh chàm trầm tối giản với vòng tròn đang tải xoay mượt mà phát sáng tím lam. 0% PvP.',
+    primaryColor: '#818CF8',
+    secondaryColor: '#1E1B4B',
+    nameplateStyle: 'loading_spinner',
+  },
+  {
+    id: 'nameplate_solar_wind',
+    name: 'Bảng Tên: Gió Lửa Hoàng Hôn',
+    category: 'nameplate',
+    price: 850,
+    description: 'Dải khí hoàng hôn đỏ cam rực cháy hòa cùng sắc tím mận sâu và bụi sao trắng lấp lánh. 0% PvP.',
+    primaryColor: '#FB923C',
+    secondaryColor: '#581C4F',
+    nameplateStyle: 'solar_wind',
+  },
+  {
+    id: 'nameplate_white_wolf_eye',
+    name: 'Bảng Tên: Ánh Mắt Bạch Lang',
+    category: 'nameplate',
+    price: 1000,
+    description: 'Bộ lông trắng ngà bồng bềnh nổi bật cùng ánh mắt sói tím thạch anh sắc lạnh. 0% PvP.',
+    primaryColor: '#A855F7',
+    secondaryColor: '#F8FAFC',
+    nameplateStyle: 'white_wolf_eye',
+  },
+  {
+    id: 'nameplate_cyber_wolf',
+    name: 'Bảng Tên: Sói Tím Tia Chớp',
+    category: 'nameplate',
+    price: 1100,
+    description: 'Chiến lang tím giáp thép với hàm nanh vàng sắc bén và đường chém năng lượng hồng trắng rực sáng qua mắt. 0% PvP.',
+    primaryColor: '#C084FC',
+    secondaryColor: '#F472B6',
+    nameplateStyle: 'cyber_wolf',
   },
 
   // ===================== EXCLUSIVE ACHIEVEMENT COSMETICS (NOT COUNTED IN THE 30 SHOP ITEMS) =====================

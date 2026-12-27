@@ -125,3 +125,27 @@ export function evaluateAllCharsMaxLevelAchievement(
   }
   return collectRewards(qualified, unlockedSet);
 }
+
+export function evaluateTowerAchievements(
+  stats: Partial<PlayerStats> | undefined,
+  currentUnlocked: string[] | undefined
+): AchievementEvalResult {
+  const unlockedSet = new Set(Array.isArray(currentUnlocked) ? currentUnlocked : []);
+  const bestFloor = Math.max(0, Math.floor(Number(stats?.towerBestFloor || 0)));
+  const totalFloors = Math.max(0, Math.floor(Number(stats?.towerTotalFloorsCleared || 0)));
+  const clears = Math.max(0, Math.floor(Number(stats?.towerClears || 0)));
+  const hardClears = Math.max(0, Math.floor(Number(stats?.towerHardClears || 0)));
+  const expertClears = Math.max(0, Math.floor(Number(stats?.towerExpertClears || 0)));
+  const noAccClears = Math.max(0, Math.floor(Number(stats?.towerNoAccClears || 0)));
+
+  const qualified: string[] = [];
+  if (bestFloor >= 5) qualified.push('ach_tower_floor_5');
+  if (clears >= 1) qualified.push('ach_tower_clear_1');
+  if (clears >= 5) qualified.push('ach_tower_clear_5');
+  if (hardClears >= 1 || expertClears >= 1) qualified.push('ach_tower_hard_clear');
+  if (expertClears >= 1) qualified.push('ach_tower_expert_clear');
+  if (noAccClears >= 1) qualified.push('ach_tower_no_acc_clear');
+  if (totalFloors >= 50) qualified.push('ach_tower_floors_50');
+
+  return collectRewards(qualified, unlockedSet);
+}

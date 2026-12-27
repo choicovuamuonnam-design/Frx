@@ -273,6 +273,33 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
               );
             })}
           </div>
+
+          <div className="pt-2 border-t border-white/10 space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              Thưởng thêm cho Top 1 – 3 cuối mùa
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {([
+                { rank: 1, label: 'TOP 1 · Vô Địch', border: 'border-amber-400/50', bg: 'bg-amber-500/10', text: 'text-amber-300', fallback: { coins: 5000, skinTickets: 15 } },
+                { rank: 2, label: 'TOP 2 · Á Quân', border: 'border-slate-300/45', bg: 'bg-slate-400/10', text: 'text-slate-200', fallback: { coins: 3000, skinTickets: 10 } },
+                { rank: 3, label: 'TOP 3 · Quý Quân', border: 'border-orange-400/45', bg: 'bg-orange-500/10', text: 'text-orange-300', fallback: { coins: 1500, skinTickets: 5 } },
+              ] as const).map((item) => {
+                const p = season?.podiumRewards?.[item.rank - 1] ?? item.fallback;
+                return (
+                  <div
+                    key={item.rank}
+                    className={`rounded-xl border ${item.border} ${item.bg} px-3 py-2 flex items-center justify-between gap-2 text-xs`}
+                  >
+                    <span className={`font-extrabold ${item.text}`}>{item.label}</span>
+                    <div className="flex items-center gap-2 font-mono-num font-bold shrink-0">
+                      <span className="text-amber-300">+{p.coins.toLocaleString('vi-VN')} Xu</span>
+                      <span className="text-fuchsia-300">+{p.skinTickets} Vé</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </section>
 
         {error && (

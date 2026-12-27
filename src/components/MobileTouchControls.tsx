@@ -617,7 +617,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           >
             <Zap className="w-4 h-4" />
             <span className="font-mono-num text-[7.5px] font-extrabold leading-none mt-0.5">
-              BURST
+              {(activeTouchHud.burstCooldown ?? 0) > 0
+                ? `${Math.ceil(activeTouchHud.burstCooldown ?? 0)}s`
+                : 'BURST'}
             </span>
           </button>
         </div>

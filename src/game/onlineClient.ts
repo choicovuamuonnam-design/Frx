@@ -786,6 +786,12 @@ class OnlineClientService {
     this.ensureConnected().emit('room:chat', { text: text.trim() });
   }
 
+  public sendEmote(kind: 'emoji' | 'text', value: string): void {
+    const clean = value.trim();
+    if (!clean) return;
+    this.ensureConnected().emit('room:emote', { kind, value: clean });
+  }
+
   public async startMatch(): Promise<{ ok: boolean; error?: string }> {
     const socket = this.ensureConnected();
     return new Promise((resolve) => {

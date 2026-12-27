@@ -127,7 +127,9 @@ export class BotController {
               (z.kind === 'mine' ||
                 z.kind === 'delayed_bomb' ||
                 z.kind === 'soup_pot' ||
-                z.kind === 'gojo_blue'))) &&
+                z.kind === 'gojo_blue' ||
+                z.kind === 'monve_poison_pool' ||
+                z.kind === 'eni_claw_mark'))) &&
           Math.abs(z.x - self.x) < z.radius + 75
         ) {
           hazardEscapeDir = self.x < z.x ? -1 : 1;
@@ -311,7 +313,9 @@ export class BotController {
               (z.kind === 'mine' ||
                 z.kind === 'delayed_bomb' ||
                 z.kind === 'soup_pot' ||
-                z.kind === 'gojo_blue'))) &&
+                z.kind === 'gojo_blue' ||
+                z.kind === 'monve_poison_pool' ||
+                z.kind === 'eni_claw_mark'))) &&
           Math.abs(z.x - self.x) < z.radius + 55
         ) {
           hazardEscapeDir = self.x < z.x ? -1 : 1;
@@ -407,8 +411,27 @@ export class BotController {
       }
     }
 
+    // 4b. Special handling for Graviton C1 charge (0..1s) & C2 overhead debris orb sustain (~2.6s)
+    if (self.def.id === 'graviton') {
+      if (self.gravC1Phase === 1) {
+        const targetCharge = difficulty === 'easy' ? 0.25 : difficulty === 'normal' ? 0.55 : 0.9;
+        if (self.gravC1Charge < targetCharge && (oppInvisible || dist < 380)) {
+          out.skill1 = true;
+        } else {
+          out.skill1 = false;
+        }
+      } else if (self.gravC2Active) {
+        const maxHold = difficulty === 'easy' ? 1.4 : difficulty === 'normal' ? 2.6 : 3.6;
+        if (self.gravC2HoldTime < maxHold && !oppInvisible && dist > 90 && dist < 680) {
+          out.skill2 = true;
+        } else {
+          out.skill2 = false;
+        }
+      }
+    }
+
     // 5. Periodic tactical movement & skill selection
-    if (this.decisionTimer <= 0 && !out.block && !this.holdingMilkCharge) {
+    if (this.decisionTimer <= 0 && !out.block && !this.holdingMilkCharge && self.gravC1Phase === 0) {
       this.decisionTimer =
         difficulty === 'easy'
           ? 0.36
@@ -591,6 +614,53 @@ export class BotController {
             } else if (skillReady[1] && dist < 540) {
               out.skill2 = true; // Rage C2: Electric Tiger!
               choseSkill = true;
+            }
+          } else if (self.def.id === 'monve') {
+            if (skillReady[1] && dist < 130) {
+              out.skill2 = true; // Devour nearby enemy & poison cloud
+              choseSkill = true;
+            } else if (skillReady[2] && dist > 180 && dist < 560) {
+              out.skill3 = true; // Burrow teleport or aerial serpent heads
+              choseSkill = true;
+            } else if (skillReady[0] && dist < 640) {
+              out.skill1 = true; // Venom volley
+              choseSkill = true;
+            }
+          } else if (self.def.id === 'eniugnstra') {
+            if (skillReady[0] && (self.hp < self.maxHp * 0.85 || dist < 360) && dist < 520) {
+              out.skill1 = true; // Blood lunge & heal
+              choseSkill = true;
+            } else if (skillReady[2] && dist < 620) {
+              out.skill3 = true; // Blood leech (pull + burst lock)
+              choseSkill = true;
+            } else if (skillReady[1] && dist < 440) {
+              out.skill2 = true; // 6 crimson claw slashes
+              choseSkill = true;
+            }
+          } else if (self.def.id === 'nohnmacguns') {
+            if (self.isRageActive) {
+              const armyCount = self.nohnShadowArmyCount || self.nohnShadowArmy.length;
+              if (skillReady[2] && (armyCount > 0 || self.nohnDomainTimer <= 0) && dist < 680) {
+                out.skill3 = true; // Summon shadow army
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 700) {
+                out.skill2 = true; // Monarch's Domain (+50% power to active shadows)
+                choseSkill = true;
+              } else if (skillReady[0] && armyCount < 5 && dist < 650) {
+                out.skill1 = true; // Extract shadow
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[2] && dist < 520) {
+                out.skill3 = true; // Auto-aim critical dagger flurry
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 300) {
+                out.skill2 = true; // Bloodlust Fear aura (-50% enemy stats)
+                choseSkill = true;
+              } else if (skillReady[0] && (self.hp < self.maxHp * 0.8 || dist > 200)) {
+                out.skill1 = true; // Shadow stealth
+                choseSkill = true;
+              }
             }
           } else if (
             self.def.id === 'chronos' &&

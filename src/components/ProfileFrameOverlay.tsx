@@ -1118,5 +1118,270 @@ export const ProfileFrameOverlay: React.FC<ProfileFrameOverlayProps> = ({
           ))}
         </div>
       );
+
+    case 'burning_eclipse':
+      if (!compact) {
+        return (
+          <div className={`pointer-events-none absolute -inset-x-3 -top-10 -bottom-6 overflow-visible ${zIndexClass}`}>
+            {/* Subtle fiery outer frame glow hugging popup */}
+            <div className="absolute inset-x-3 top-10 bottom-6 rounded-2xl border-2 border-amber-500/70 shadow-[0_0_28px_rgba(245,158,11,0.38),0_0_16px_rgba(154,52,18,0.45)]" />
+
+            {/* Top billowing fiery cloud crest + blazing total solar eclipse ring */}
+            <svg
+              viewBox="0 0 420 96"
+              preserveAspectRatio="xMidYMax meet"
+              className="absolute top-0 inset-x-0 w-full h-[68px] sm:h-[78px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.75)]"
+              fill="none"
+            >
+              <defs>
+                <radialGradient id="beCloudCore" cx="56%" cy="56%" r="52%">
+                  <stop offset="0%" stopColor="#fef08a" />
+                  <stop offset="28%" stopColor="#f59e0b" />
+                  <stop offset="62%" stopColor="#9a3412" />
+                  <stop offset="100%" stopColor="#3b0e05" />
+                </radialGradient>
+                <linearGradient id="beCloudDark" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#5c1a08" />
+                  <stop offset="55%" stopColor="#2e0b04" />
+                  <stop offset="100%" stopColor="#140402" />
+                </linearGradient>
+                <radialGradient id="beRingGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="58%" stopColor="#ffffff" stopOpacity="1" />
+                  <stop offset="72%" stopColor="#fde047" stopOpacity="0.95" />
+                  <stop offset="86%" stopColor="#f97316" stopOpacity="0.7" />
+                  <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+
+              {/* Back dark storm plumes */}
+              <path
+                d="M12 88 C6 62, 24 44, 52 52 C68 28, 108 26, 128 46 C152 12, 206 16, 224 44 C244 20, 294 20, 316 42 C340 28, 376 34, 392 56 C408 58, 412 72, 408 88 Z"
+                fill="url(#beCloudDark)"
+              />
+              {/* Total solar eclipse orb perched in the billowing clouds */}
+              <g className="eclipse-corona-glow" transform="translate(262 42)">
+                <circle r="38" fill="url(#beRingGlow)" />
+                <circle r="26" fill="#0d0402" stroke="#fde68a" strokeWidth="3.2" />
+                <circle r="23.5" fill="#040201" />
+              </g>
+              {/* Foreground illuminated amber-orange clouds hugging top edge */}
+              <path
+                d="M16 92 C28 66, 62 56, 86 68 C108 42, 152 38, 174 58 C196 36, 232 42, 244 64 C272 60, 292 64, 304 52 C326 36, 360 44, 374 64 C392 62, 402 74, 404 92 Z"
+                fill="url(#beCloudCore)"
+                opacity="0.92"
+              />
+              {/* Molten top highlight edges */}
+              <path
+                d="M118 52 C142 36, 176 38, 194 56 C214 44, 232 48, 242 64"
+                stroke="#fde68a"
+                strokeWidth="2"
+                strokeLinecap="round"
+                opacity="0.7"
+              />
+              <path
+                d="M294 60 C318 42, 348 44, 368 62"
+                stroke="#fed7aa"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                opacity="0.65"
+              />
+            </svg>
+
+            {/* Bottom billowing smoldering amber clouds */}
+            <svg
+              viewBox="0 0 420 68"
+              preserveAspectRatio="xMidYMin meet"
+              className="absolute bottom-0 inset-x-0 w-full h-[50px] drop-shadow-[0_-4px_12px_rgba(0,0,0,0.7)]"
+              fill="none"
+            >
+              <path
+                d="M10 6 C14 28, 32 38, 56 32 C76 52, 118 56, 146 38 C172 62, 226 60, 252 40 C278 58, 318 54, 342 38 C368 50, 398 40, 410 6 Z"
+                fill="url(#beCloudDark)"
+              />
+              <path
+                d="M18 4 C34 26, 68 32, 92 20 C122 44, 168 42, 192 24 C218 46, 264 46, 290 26 C318 42, 358 36, 378 20 C392 24, 400 16, 402 4 Z"
+                fill="url(#beCloudCore)"
+                opacity="0.88"
+              />
+            </svg>
+
+            {/* Drifting glowing ember sparks */}
+            {[
+              ['20%', '6%'], ['38%', '2%'], ['76%', '4%'],
+              ['26%', '95%'], ['56%', '97%'], ['82%', '94%'],
+            ].map(([left, top], i) => (
+              <span
+                key={i}
+                className="discord-ember absolute rounded-full bg-amber-300 shadow-[0_0_8px_#f97316]"
+                style={{
+                  left,
+                  top,
+                  width: '4px',
+                  height: '4px',
+                  animationDelay: `${i * 0.45}s`,
+                }}
+              />
+            ))}
+          </div>
+        );
+      }
+
+      return (
+        <div className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${zIndexClass}`}>
+          <div className="absolute inset-0 bg-gradient-to-b from-amber-600/20 via-transparent to-orange-900/28" />
+          <svg
+            viewBox="0 0 240 120"
+            preserveAspectRatio="xMidYMin slice"
+            className="absolute inset-x-0 top-0 w-full h-14"
+            fill="none"
+          >
+            <defs>
+              <radialGradient id="beCompactCloud" cx="62%" cy="40%" r="58%">
+                <stop offset="0%" stopColor="#fde047" />
+                <stop offset="35%" stopColor="#c2410c" />
+                <stop offset="100%" stopColor="#2c0b04" />
+              </radialGradient>
+            </defs>
+            <path d="M0 0 L240 0 L240 28 C214 46, 178 30, 152 44 C118 52, 92 32, 62 42 C32 48, 12 36, 0 26 Z" fill="#2b0a04" opacity="0.95" />
+            <g className="eclipse-corona-glow" transform="translate(154 24)">
+              <circle r="22" fill="#f97316" fillOpacity="0.4" />
+              <circle r="15" fill="#080201" stroke="#fde68a" strokeWidth="2.4" />
+            </g>
+            <path d="M0 0 L122 0 C114 26, 86 30, 62 24 C38 34, 16 26, 0 18 Z" fill="url(#beCompactCloud)" opacity="0.88" />
+            <path d="M180 0 L240 0 L240 22 C222 30, 198 28, 184 18 Z" fill="url(#beCompactCloud)" opacity="0.82" />
+          </svg>
+          <svg
+            viewBox="0 0 240 44"
+            preserveAspectRatio="xMidYMax slice"
+            className="absolute inset-x-0 bottom-0 w-full h-7"
+            fill="none"
+          >
+            <path d="M0 44 L0 18 C28 6, 56 26, 92 14 C126 2, 162 22, 194 10 C216 4, 232 14, 240 22 L240 44 Z" fill="#2c0b04" opacity="0.95" />
+            <path d="M0 44 L0 26 C34 16, 62 32, 102 22 C138 14, 168 30, 206 18 C222 14, 232 22, 240 28 L240 44 Z" fill="#b45309" opacity="0.72" />
+          </svg>
+        </div>
+      );
+
+    case 'moonlight_wolf':
+      return (
+        <div className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${zIndexClass}`}>
+          {/* Twilight violet night sky backdrop fading gently down */}
+          <div
+            className="absolute inset-0"
+            style={{
+              background: compact
+                ? 'linear-gradient(180deg, #2d2847 0%, #3a345a 46%, #454256 76%, #312f3d 100%)'
+                : 'linear-gradient(180deg, rgba(44,38,72,0.72) 0%, rgba(56,50,88,0.45) 42%, rgba(44,41,60,0.22) 78%, rgba(20,19,28,0.38) 100%)',
+            }}
+          />
+
+          <svg
+            viewBox="0 0 220 320"
+            preserveAspectRatio="xMidYMid slice"
+            className="absolute inset-0 w-full h-full"
+            fill="none"
+          >
+            <defs>
+              <radialGradient id="mwMoonHalo" cx="50%" cy="29%" r="44%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
+                <stop offset="38%" stopColor="#e9d5ff" stopOpacity="0.45" />
+                <stop offset="72%" stopColor="#818cf8" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#2d2847" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="mwMoonDisc" cx="44%" cy="38%" r="55%">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="68%" stopColor="#f5f0ff" />
+                <stop offset="100%" stopColor="#dcd2f2" />
+              </radialGradient>
+              <linearGradient id="mwWolfFur" x1="0" y1="0" x2="0.6" y2="1">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="56%" stopColor="#f5f0fb" />
+                <stop offset="88%" stopColor="#d8cce8" />
+                <stop offset="100%" stopColor="#9c93b0" />
+              </linearGradient>
+              <linearGradient id="mwMist" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#d8d2e6" stopOpacity="0.55" />
+                <stop offset="45%" stopColor="#757087" stopOpacity="0.62" />
+                <stop offset="100%" stopColor="#393645" stopOpacity="0.9" />
+              </linearGradient>
+              <filter id="mwSoftGlow" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            {/* Luminous full moon & radiant lavender halo */}
+            <rect x="0" y="0" width="220" height="230" fill="url(#mwMoonHalo)" className="wolf-aura-pulse" />
+            <circle cx="110" cy="92" r="78" fill="url(#mwMoonDisc)" opacity={compact ? 0.98 : 0.78} />
+            {/* Subtle moon surface craters */}
+            <circle cx="88" cy="70" r="14" fill="#d8cce8" opacity="0.28" />
+            <circle cx="132" cy="82" r="11" fill="#d8cce8" opacity="0.24" />
+            <circle cx="102" cy="112" r="18" fill="#cfc3e3" opacity="0.22" />
+            <circle cx="72" cy="108" r="9" fill="#d8cce8" opacity="0.2" />
+
+            {/* Twinkling stars across the upper twilight sky */}
+            {[
+              { x: 26, y: 24, s: 2.2, d: '0.1s' },
+              { x: 54, y: 14, s: 1.5, d: '0.8s' },
+              { x: 168, y: 16, s: 2.8, d: '1.2s' },
+              { x: 194, y: 38, s: 2.0, d: '0.4s' },
+              { x: 18, y: 82, s: 1.8, d: '1.5s' },
+              { x: 200, y: 98, s: 2.6, d: '0.9s' },
+              { x: 28, y: 146, s: 2.2, d: '0.3s' },
+              { x: 186, y: 168, s: 3.2, d: '1.1s' },
+              { x: 46, y: 196, s: 1.6, d: '0.6s' },
+            ].map((st, i) => (
+              <path
+                key={i}
+                className="floral-twinkle"
+                d={`M${st.x} ${st.y - st.s} L${st.x + st.s * 0.25} ${st.y - st.s * 0.25} L${st.x + st.s} ${st.y} L${st.x + st.s * 0.25} ${st.y + st.s * 0.25} L${st.x} ${st.y + st.s} L${st.x - st.s * 0.25} ${st.y + st.s * 0.25} L${st.x - st.s} ${st.y} L${st.x - st.s * 0.25} ${st.y - st.s * 0.25} Z`}
+                fill="#ffffff"
+                style={{ animationDelay: st.d }}
+              />
+            ))}
+
+            {/* Back moonlit misty cloud bank */}
+            <path
+              d="M0 198 C24 182, 54 196, 86 218 L220 228 L220 320 L0 320 Z"
+              fill="url(#mwMist)"
+              opacity={compact ? 0.9 : 0.45}
+            />
+
+            {/* Glowing pure-white howling wolf looking up at the full moon */}
+            <g filter="url(#mwSoftGlow)" opacity={compact ? 1 : 0.56}>
+              <path
+                d="M114 96
+                   L104 98 L94 114 L92 126 C88 134, 86 144, 84 156
+                   L72 172 L78 176 L64 196 L72 200 L60 222 L72 224
+                   L64 246 L82 254 L182 254 L184 226
+                   C182 204, 174 182, 162 162
+                   C156 150, 148 138, 138 130
+                   L142 114 L128 118 C126 112, 122 104, 114 96 Z"
+                fill="url(#mwWolfFur)"
+              />
+              {/* Fluffy fur crest shading & serene closed eye */}
+              <path d="M98 118 C102 116, 108 118, 110 122" stroke="#6d6484" strokeWidth="1.6" strokeLinecap="round" opacity="0.6" />
+              <path d="M108 136 C114 142, 120 144, 126 142" stroke="#312b42" strokeWidth="1.8" strokeLinecap="round" />
+              {/* Dark snout nose & open howling mouth */}
+              <path d="M104 96 L112 95 L110 101 Z" fill="#2c263b" />
+              <path d="M96 110 L106 108 L104 115 Z" fill="#3a334a" opacity="0.85" />
+              {/* Layered soft lavender chest fur tufts */}
+              <path d="M94 176 Q106 184 102 202" stroke="#c8bcdf" strokeWidth="2.4" strokeLinecap="round" opacity="0.7" />
+              <path d="M114 184 Q124 196 120 218" stroke="#c8bcdf" strokeWidth="2.4" strokeLinecap="round" opacity="0.7" />
+              <path d="M138 176 Q152 192 148 214" stroke="#bdb0d8" strokeWidth="2.6" strokeLinecap="round" opacity="0.68" />
+            </g>
+
+            {/* Foreground drifting clouds cradling the wolf */}
+            <path
+              d="M0 244 C32 232, 62 246, 94 236 C128 224, 162 234, 192 222 C204 218, 214 220, 220 226 L220 320 L0 320 Z"
+              fill="url(#mwMist)"
+              opacity={compact ? 0.96 : 0.42}
+            />
+          </svg>
+        </div>
+      );
   }
 };

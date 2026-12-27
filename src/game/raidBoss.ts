@@ -39,12 +39,13 @@ export const RAID_BALANCE = {
   OFFLINE_CD_MIN_SEC: 5.5,
   OFFLINE_CD_MAX_SEC: 16,
 
-  // Thưởng xu & vé khi thắng Boss solo, theo độ khó (Hard: +5 vé, Expert: +10 vé)
+  // Thưởng xu, vé & Mảnh Rèn khi thắng Boss solo, theo độ khó (Hard: +5 vé, Expert: +10 vé)
   SOLO_REWARDS: {
     easy: {
       baseCoins: 250,
       maxCoins: 420,
       tickets: 0,
+      forgeShards: 0,
       speedSec: [100, 150] as [number, number],
       speedCoins: [90, 40] as [number, number],
       comboHits: [10, 6] as [number, number],
@@ -55,6 +56,7 @@ export const RAID_BALANCE = {
       baseCoins: 700,
       maxCoins: 1150,
       tickets: 0,
+      forgeShards: 1,
       speedSec: [100, 150] as [number, number],
       speedCoins: [160, 80] as [number, number],
       comboHits: [14, 8] as [number, number],
@@ -65,6 +67,7 @@ export const RAID_BALANCE = {
       baseCoins: 1500,
       maxCoins: 2500,
       tickets: 5,
+      forgeShards: 2,
       speedSec: [95, 155] as [number, number],
       speedCoins: [300, 170] as [number, number],
       comboHits: [22, 10] as [number, number],
@@ -75,6 +78,7 @@ export const RAID_BALANCE = {
       baseCoins: 3000,
       maxCoins: 4000,
       tickets: 10,
+      forgeShards: 3,
       speedSec: [105, 170] as [number, number],
       speedCoins: [500, 280] as [number, number],
       comboHits: [24, 12] as [number, number],
@@ -87,6 +91,7 @@ export const RAID_BALANCE = {
       baseCoins: number;
       maxCoins: number;
       tickets: number;
+      forgeShards: number;
       speedSec: [number, number];
       speedCoins: [number, number];
       comboHits: [number, number];
@@ -191,13 +196,14 @@ export const RAID_BALANCE = {
     SUPPORT_SCORE: 260,
   },
 
-  // Reward sharing (strictly proportional to damage dealt, capped at 4000 coins & 10 tickets total)
+  // Reward sharing (equal split, total pool 12000 coins & 10 tickets)
   REWARDS: {
-    COOP_POOL_BASE: 2800,
-    COOP_POOL_PER_PLAYER: 600,
-    COOP_POOL_PER_EXTRA_PLAYER: 600,
-    COOP_POOL_MAX: 4000,
+    COOP_POOL_BASE: 12000,
+    COOP_POOL_PER_PLAYER: 0,
+    COOP_POOL_PER_EXTRA_PLAYER: 0,
+    COOP_POOL_MAX: 12000,
     COOP_TICKET_POOL: 10,
+    COOP_SHARDS_PER_PLAYER: 2,
     FAST_CLEAR_BONUS_SEC: 130,
     FAST_CLEAR_BONUS_COINS: 320,
     NO_DEATH_BONUS_COINS: 360,
@@ -551,8 +557,7 @@ export function computeRaidRewardShares(
   const clampedTicketPool = Math.max(0, Math.floor(totalTicketPool));
 
   const damages = entries.map((e) => Math.max(0, Number.isFinite(e.damageDealt) ? e.damageDealt : 0));
-  const totalDmg = damages.reduce((s, d) => s + d, 0);
-  const shares = totalDmg > 0 ? damages.map((d) => d / totalDmg) : new Array<number>(n).fill(1 / n);
+  const shares = new Array<number>(n).fill(1 / n);
 
   const coinsList = allocateIntegerPoolByShares(clampedCoinPool, shares);
   const ticketsList = allocateIntegerPoolByShares(clampedTicketPool, shares);
