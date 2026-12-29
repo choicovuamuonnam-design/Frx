@@ -203,6 +203,99 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   });
   const [finisherCooldown, setFinisherCooldown] = useState(false);
   const [finisherNotice, setFinisherNotice] = useState<string | null>(null);
+  const FRAME_DATA_POS_KEY = 'frx_frame_data_pos_v1';
+  const [frameDataPos, setFrameDataPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const raw = window.localStorage.getItem(FRAME_DATA_POS_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+      if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number' && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+        return { x: parsed.x, y: parsed.y };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
+  const frameDataElRef = useRef<HTMLDivElement | null>(null);
+  const frameDataDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [isDraggingFrameData, setIsDraggingFrameData] = useState(false);
+
+  const clampFrameDataPos = (x: number, y: number, w = 220, h = 56) => ({
+    x: Math.max(4, Math.min(Math.max(4, window.innerWidth - w - 4), Math.round(x))),
+    y: Math.max(4, Math.min(Math.max(4, window.innerHeight - h - 4), Math.round(y))),
+  });
+
+  const handleFrameDataPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement)?.closest('button')) return;
+    const el = frameDataElRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    frameDataDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+    setIsDraggingFrameData(true);
+  };
+
+  const handleFrameDataPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = frameDataDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    const next = clampFrameDataPos(
+      drag.origLeft + (e.clientX - drag.startX),
+      drag.origTop + (e.clientY - drag.startY),
+      drag.width,
+      drag.height
+    );
+    setFrameDataPos(next);
+  };
+
+  const handleFrameDataPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = frameDataDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    const next = clampFrameDataPos(
+      drag.origLeft + (e.clientX - drag.startX),
+      drag.origTop + (e.clientY - drag.startY),
+      drag.width,
+      drag.height
+    );
+    frameDataDragRef.current = null;
+    setIsDraggingFrameData(false);
+    setFrameDataPos(next);
+    try {
+      window.localStorage.setItem(FRAME_DATA_POS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const resetFrameDataPos = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setFrameDataPos(null);
+    try {
+      window.localStorage.removeItem(FRAME_DATA_POS_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const updateTrainingOpt = (patch: Partial<TrainingOptions>) => {
     setTrainingOpts((prev) => {
       const next = { ...prev, ...patch };
@@ -1018,10 +1111,44 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </div>
               )}
               {showPracticeTools && trainingOpts.showFrameData && hud.frameData && (
-                <div className="pointer-events-none fixed bottom-3 left-3 z-20 bg-[#0B0D14]/90 border border-sky-500/40 rounded-lg px-2.5 py-1.5 text-[10px] font-mono-num text-slate-200 shadow-lg space-y-0.5 hidden sm:block">
-                  <div className="font-bold text-sky-300 uppercase tracking-wider flex items-center justify-between gap-3">
-                    <span>{hud.frameData.lastMoveName}</span>
-                    <span className="text-amber-300">{hud.frameData.lastMoveDamage > 0 ? `${hud.frameData.lastMoveDamage} DMG` : `${hud.frameData.distancePx}px`}</span>
+                <div
+                  ref={frameDataElRef}
+                  onPointerDown={handleFrameDataPointerDown}
+                  onPointerMove={handleFrameDataPointerMove}
+                  onPointerUp={handleFrameDataPointerUp}
+                  onPointerCancel={handleFrameDataPointerUp}
+                  style={
+                    frameDataPos
+                      ? { left: `${frameDataPos.x}px`, top: `${frameDataPos.y}px` }
+                      : undefined
+                  }
+                  className={`fixed z-20 select-none touch-none bg-[#0B0D14]/90 border rounded-lg px-2.5 py-1.5 text-[10px] font-mono-num text-slate-200 shadow-lg space-y-0.5 transition-colors ${
+                    frameDataPos ? '' : 'bottom-3 left-3'
+                  } ${
+                    isDraggingFrameData
+                      ? 'cursor-grabbing border-sky-400 shadow-sky-500/30'
+                      : 'cursor-grab border-sky-500/40 hover:border-sky-400/70'
+                  }`}
+                  title="Kéo thả để di chuyển vị trí Frame Data"
+                >
+                  <div className="font-bold text-sky-300 uppercase tracking-wider flex items-center justify-between gap-2.5">
+                    <span className="inline-flex items-center gap-1 min-w-0">
+                      <span className="text-slate-500 text-[9px] leading-none" aria-hidden="true">⋮⋮</span>
+                      <span className="truncate max-w-[120px]">{hud.frameData.lastMoveName}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 shrink-0">
+                      <span className="text-amber-300">{hud.frameData.lastMoveDamage > 0 ? `${hud.frameData.lastMoveDamage} DMG` : `${hud.frameData.distancePx}px`}</span>
+                      {frameDataPos && (
+                        <button
+                          type="button"
+                          onClick={resetFrameDataPos}
+                          className="p-0.5 rounded hover:bg-slate-700/80 text-slate-400 hover:text-white"
+                          title="Đặt lại vị trí mặc định"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </span>
                   </div>
                   <div className="flex items-center gap-2 text-slate-300">
                     <span>S:{hud.frameData.startupFrames}f</span>
@@ -2420,8 +2547,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
-      {/* Post-Match Victory / Defeat Summary Modal */}
-      {matchResult && (() => {
+      {/* Post-Match Victory / Defeat Summary Modal (hidden for solo Tower runs; TowerModal owns claim & exit) */}
+      {matchResult && !(config.towerFloor && config.onlineVariant !== 'tower') && (() => {
         const localWon =
           !isOnlineSpectator &&
           (matchResult.winnerTeam ??

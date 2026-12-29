@@ -280,9 +280,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   {towerAttemptsLeft}/{towerAttemptsLimit} lượt
                 </span>
                 <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
-                  {towerAttemptsLeft > 0
-                    ? `${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu · Vào Tháp`
-                    : 'Hết lượt'}
+                  {towerAttemptsLeft > 0 ? 'Vào Tháp' : 'Hết lượt'}
                 </span>
               </div>
             </button>

@@ -1,9 +1,12 @@
 import crypto from 'crypto';
 import type { Server, Socket } from 'socket.io';
 import {
+  collectMissingCosmeticRewards,
+  collectMissingTitleRewards,
   evaluateAllCharsMaxLevelAchievement,
   evaluateCollectionAchievements,
   evaluateOnlineAchievements,
+  evaluateLifetimeAchievements,
   evaluateTowerAchievements,
 } from '../src/game/achievementEvaluator';
 import { mergeBossDaily, sanitizeBossDaily } from '../src/game/bossDaily';
@@ -56,7 +59,7 @@ import {
   SKIN_BY_ID,
 } from '../src/game/skins';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
-import { TOWER_ENTRY_FEE_COINS } from '../src/game/tower';
+import { getTowerEntryFee, type TowerDifficulty } from '../src/game/tower';
 import type {
   AccessoryBreakthroughBranchId,
   ActiveBoostsState,
@@ -141,6 +144,7 @@ import {
   setWhatsNewState,
   setX2CoinBoost,
   toPublicPlayerProfile,
+  updateUserPassword,
   upsertGiftCode,
   userHasRecentMatch,
   verifyPassword,
@@ -306,7 +310,7 @@ interface AckResult {
   cloudProfile?: CloudProfileSyncData;
   publicProfile?: PublicPlayerProfile;
   entries?: LeaderboardEntry[];
-  bounties?: Array<{ userId: string; username: string; bountyCoins: number; onlineWinStreak: number; rankPoints: number }>;
+  bounties?: Array<{ userId: string; username: string; bountyCoins: number; onlineWinStreak: number; rankPoints: number; isOnline?: boolean }>;
   coins?: number;
   targetBounty?: number;
   reward?: { coins: number; skinTickets: number; forgeShards?: number; rankPoints?: number };
@@ -434,6 +438,20 @@ export function getAuthenticatedUserBySocketId(socketId: string): DbUser | null 
   const uid = socketToUserId.get(socketId);
   if (!uid) return null;
   return getUserById(uid);
+}
+
+export function getPrimarySocketIdForUser(userId: string): string | null {
+  const sockets = userSockets.get(userId);
+  if (!sockets || sockets.size === 0) return null;
+  for (const sid of sockets) {
+    return sid;
+  }
+  return null;
+}
+
+export function isUserOnline(userId: string): boolean {
+  const sockets = userSockets.get(userId);
+  return Boolean(sockets && sockets.size > 0);
 }
 
 const VALID_CHAR_IDS = new Set(CHARACTERS.map((c) => c.id));
@@ -597,20 +615,97 @@ function applyServerAchievementEval(
 }
 
 function applyCollectionAchievementsToUser(user: DbUser): boolean {
+  let changed = false;
+
+  // Backfill onlineMatchesPlayed if recentMatches already contains online/raid matches
+  const recentOnlineCount = (user.recentMatches || []).filter(
+    (m) =>
+      m &&
+      (m.mode === 'online_host' ||
+        m.mode === 'online_guest' ||
+        m.mode === 'online_server' ||
+        m.mode === 'raid_boss' ||
+        Boolean(m.isRaid))
+  ).length;
+  if (recentOnlineCount > (user.stats.onlineMatchesPlayed || 0)) {
+    user.stats.onlineMatchesPlayed = recentOnlineCount;
+    changed = true;
+  }
+
+  // Merge stats.unlockedAchievements into user.unlockedAchievements (preserve existing)
+  if (Array.isArray(user.stats.unlockedAchievements)) {
+    for (const id of user.stats.unlockedAchievements) {
+      if (typeof id === 'string' && !user.unlockedAchievements.includes(id)) {
+        user.unlockedAchievements.push(id);
+        changed = true;
+      }
+    }
+  }
+
   const evalRes = evaluateCollectionAchievements(
     user.ownedSkins,
     user.ownedCosmetics,
     user.unlockedAchievements
   );
-  const changed1 = applyServerAchievementEval(user, evalRes).changed;
+  if (applyServerAchievementEval(user, evalRes).changed) changed = true;
+
+  const onlineEval = evaluateOnlineAchievements(user.stats, user.unlockedAchievements);
+  if (applyServerAchievementEval(user, onlineEval).changed) changed = true;
+
   const maxLvEval = evaluateAllCharsMaxLevelAchievement(
     CHARACTERS.map((c) => c.id),
     user.characterLevels,
     MAX_CHARACTER_LEVEL,
     user.unlockedAchievements
   );
-  const changed2 = applyServerAchievementEval(user, maxLvEval).changed;
-  return changed1 || changed2;
+  if (applyServerAchievementEval(user, maxLvEval).changed) changed = true;
+
+  const lifeEval = evaluateLifetimeAchievements(user.stats, user.unlockedAchievements);
+  if (applyServerAchievementEval(user, lifeEval).changed) changed = true;
+
+  // Retroactively unlock ach_first_win for accounts that already have a recorded Normal+ win
+  if (
+    !user.unlockedAchievements.includes('ach_first_win') &&
+    ((user.wins || 0) >= 1 || (user.stats.matchesWon || 0) >= 1)
+  ) {
+    const def = ACHIEVEMENTS.find((a) => a.id === 'ach_first_win');
+    if (def) {
+      user.unlockedAchievements.push('ach_first_win');
+      user.periodStats.week.achievements += 1;
+      user.periodStats.season.achievements += 1;
+      if (def.titleRewardId && !user.unlockedTitles.includes(def.titleRewardId)) {
+        user.unlockedTitles.push(def.titleRewardId);
+      }
+      changed = true;
+    }
+  }
+
+  // Always backfill titleRewardId & cosmeticRewardId for EVERY already-unlocked achievement
+  const missingTitles = collectMissingTitleRewards(user.unlockedAchievements, user.unlockedTitles);
+  for (const tid of missingTitles) {
+    if (!user.unlockedTitles.includes(tid)) {
+      user.unlockedTitles.push(tid);
+      changed = true;
+    }
+  }
+  const missingCosmetics = collectMissingCosmeticRewards(user.unlockedAchievements, user.ownedCosmetics);
+  if (missingCosmetics.length > 0) {
+    const ownedCos = new Set(sanitizeOwnedCosmetics(user.ownedCosmetics));
+    for (const cid of missingCosmetics) {
+      if (!ownedCos.has(cid)) {
+        ownedCos.add(cid);
+        changed = true;
+      }
+    }
+    user.ownedCosmetics = Array.from(ownedCos);
+  }
+
+  if (changed) {
+    user.stats.unlockedAchievements = Array.from(
+      new Set([...(user.stats.unlockedAchievements || []), ...user.unlockedAchievements])
+    );
+  }
+  return changed;
 }
 
 export function recordServerValidatedMatchResult(
@@ -622,7 +717,7 @@ export function recordServerValidatedMatchResult(
 
   const safeCombo = Math.max(0, Math.min(250, Math.floor(input.maxCombo || 0)));
   const safeDuration = Math.max(1, Math.min(3600, Math.floor(input.durationSec || 0)));
-  const validModes = new Set(['vs_bot', 'boss', 'online_host', 'online_guest', 'local_1v1']);
+  const validModes = new Set(['vs_bot', 'boss', 'online_host', 'online_guest', 'online_server', 'local_1v1']);
   const mode = validModes.has(input.mode) ? input.mode : 'vs_bot';
 
   // Stats for logged-in user
@@ -662,7 +757,7 @@ export function recordServerValidatedMatchResult(
   let rankDelta = 0;
   if (input.isRaid) {
     rankDelta = input.won ? RANK_BALANCE.COOP_RAID_CLEAR_POINTS : -6;
-  } else if (mode === 'online_host' || mode === 'online_guest') {
+  } else if (mode === 'online_host' || mode === 'online_guest' || mode === 'online_server') {
     if (input.queueMode === 'ranked') {
       // Dynamic fair RP scaling based on opponent RP difference (clamped)
       const oppRp =
@@ -716,6 +811,7 @@ export function recordServerValidatedMatchResult(
     }
   };
 
+  grantAch('ach_first_win', (mode === 'vs_bot' || mode === 'boss') && diff !== 'easy' && input.won);
   grantAch('ach_exp_round_no_hit', isExpertBotOrBoss && Boolean(input.roundPerfectExpert));
   grantAch('ach_exp_match_no_hit', isExpertBotOrBoss && input.won && input.p1WasHit === false);
   grantAch('ach_exp_boss_no_hp', mode === 'boss' && diff === 'expert' && input.won && Boolean(input.bossNoHpLost));
@@ -741,7 +837,7 @@ export function recordServerValidatedMatchResult(
   }
 
   // Track online match counters & evaluate Online mode achievements (rewards Gacha Tickets)
-  const isOnlineMode = mode === 'online_host' || mode === 'online_guest' || Boolean(input.isRaid);
+  const isOnlineMode = mode === 'online_host' || mode === 'online_guest' || mode === 'online_server' || Boolean(input.isRaid);
   if (isOnlineMode) {
     user.stats.onlineMatchesPlayed = (user.stats.onlineMatchesPlayed || 0) + 1;
     if (input.won) {
@@ -855,6 +951,13 @@ export function recordServerValidatedMatchResult(
   user.stats.unlockedAchievements = Array.from(new Set([...(user.stats.unlockedAchievements || []), ...user.unlockedAchievements]));
   user.stats.matchesWon = Math.max(user.stats.matchesWon || 0, user.wins);
   user.stats.matchesPlayed = Math.max(user.stats.matchesPlayed || 0, user.wins + user.losses);
+
+  const lifetimeEval = evaluateLifetimeAchievements(user.stats, user.unlockedAchievements);
+  if (lifetimeEval.newlyUnlocked.length > 0) {
+    const appliedLife = applyServerAchievementEval(user, lifetimeEval);
+    newlyUnlockedAch.push(...appliedLife.newlyUnlockedAch);
+    newlyUnlockedTitles.push(...appliedLife.newlyUnlockedTitles);
+  }
 
   scheduleSave();
   return {
@@ -987,6 +1090,9 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       }
     };
 
+    if (applyCollectionAchievementsToUser(user)) {
+      scheduleSave();
+    }
     const soleAdminId = getAdminUserId();
     socket.emit('auth:state', {
       user: {
@@ -1324,6 +1430,70 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       socket.emit('auth:state', { user: null });
       socket.emit('social:state', { friends: [], incoming: [], outgoing: [] });
       ack?.({ ok: true, message: 'Đã đăng xuất.' });
+    });
+
+    socket.on('auth:change_password', async (payload: unknown, ack?: (res: AckResult) => void) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: 'Bạn cần đăng nhập để đổi mật khẩu.' });
+        return;
+      }
+      if (!checkSlidingLimit(`pwd_change:${me.id}`, 6, 60000)) {
+        ack?.({ ok: false, error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const currentPassword = typeof p.currentPassword === 'string' ? p.currentPassword : '';
+      const newPassword = typeof p.newPassword === 'string' ? p.newPassword : '';
+      if (currentPassword.length < 1 || currentPassword.length > 64) {
+        ack?.({ ok: false, error: 'Vui lòng nhập mật khẩu hiện tại.' });
+        return;
+      }
+      if (newPassword.length < 6 || newPassword.length > 64) {
+        ack?.({ ok: false, error: 'Mật khẩu mới phải từ 6 đến 64 ký tự.' });
+        return;
+      }
+      if (newPassword === currentPassword) {
+        ack?.({ ok: false, error: 'Mật khẩu mới phải khác mật khẩu hiện tại.' });
+        return;
+      }
+
+      const pwdLockKey = `pwd_change_lock:${me.id}`;
+      const lockCheck = authLockoutGuard.check(
+        pwdLockKey,
+        LOGIN_SECURITY_POLICY.USER_MAX_FAILURES,
+        LOGIN_SECURITY_POLICY.USER_WINDOW_MS
+      );
+      if (!lockCheck.allowed) {
+        ack?.({
+          ok: false,
+          error: `Tạm khóa đổi mật khẩu do nhập sai quá nhiều lần. Thử lại sau ${formatLockoutDuration(lockCheck.retryAfterSec)}.`,
+        });
+        return;
+      }
+
+      const valid = await verifyPassword(currentPassword, me.passwordHash);
+      if (!valid) {
+        const fail = authLockoutGuard.recordFailure(
+          pwdLockKey,
+          LOGIN_SECURITY_POLICY.USER_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.USER_WINDOW_MS,
+          LOGIN_SECURITY_POLICY.USER_BASE_LOCKOUT_MS,
+          LOGIN_SECURITY_POLICY.USER_MAX_LOCKOUT_MS
+        );
+        ack?.({
+          ok: false,
+          error: fail.lockedNow
+            ? `Nhập sai quá nhiều lần! Tạm khóa đổi mật khẩu trong ${formatLockoutDuration(fail.retryAfterSec)}.`
+            : `Mật khẩu hiện tại không đúng (còn ${fail.remainingAttempts} lần thử).`,
+        });
+        return;
+      }
+
+      authLockoutGuard.clear(pwdLockKey);
+      const keepRawToken = socketToRawToken.get(socket.id) ?? null;
+      await updateUserPassword(me, newPassword, keepRawToken);
+      ack?.({ ok: true, message: 'Đổi mật khẩu thành công! Các phiên đăng nhập khác đã được đăng xuất.' });
     });
 
     socket.on('social:sync', (_payload: unknown, ack?: (res: AckResult) => void) => {
@@ -3072,6 +3242,12 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           incomingStats.towerHardClears = Math.max(incomingStats.towerHardClears ?? 0, prevStats.towerHardClears || 0);
           incomingStats.towerExpertClears = Math.max(incomingStats.towerExpertClears ?? 0, prevStats.towerExpertClears || 0);
           incomingStats.towerNoAccClears = Math.max(incomingStats.towerNoAccClears ?? 0, prevStats.towerNoAccClears || 0);
+          const prevBestTime = prevStats.towerBestTimeSec || 0;
+          const incBestTime = incomingStats.towerBestTimeSec || 0;
+          incomingStats.towerBestTimeSec =
+            prevBestTime > 0 && incBestTime > 0
+              ? Math.min(prevBestTime, incBestTime)
+              : Math.max(prevBestTime, incBestTime);
           const mergedExpert: Record<string, number> = { ...(prevStats.expertWinsByChar || {}) };
           for (const [cid, n] of Object.entries(incomingStats.expertWinsByChar || {})) {
             mergedExpert[cid] = Math.max(Number(n) || 0, mergedExpert[cid] || 0);
@@ -3101,6 +3277,10 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       }
       ensureUserPeriodKeys(me, Date.now());
       applyCollectionAchievementsToUser(me);
+      const syncLifeEval = evaluateLifetimeAchievements(me.stats, me.unlockedAchievements);
+      if (syncLifeEval.newlyUnlocked.length > 0) {
+        applyServerAchievementEval(me, syncLifeEval);
+      }
       scheduleSave();
       ack?.({ ok: true, cloudProfile: toCloudProfileSyncData(me) });
     });
@@ -3184,7 +3364,10 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         ack?.({ ok: false, error: 'Tải danh sách truy nã quá nhanh.' });
         return;
       }
-      ack?.({ ok: true, bounties: getBountyEntries() });
+      ack?.({
+        ok: true,
+        bounties: getBountyEntries().map((b) => ({ ...b, isOnline: isUserOnline(b.userId) })),
+      });
     });
 
     socket.on('bounty:place', (payload: unknown, ack?: (res: AckResult) => void) => {
@@ -3228,6 +3411,8 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       const diff: 'easy' | 'normal' | 'hard' | 'expert' =
         rawDiff === 'easy' || rawDiff === 'hard' || rawDiff === 'expert' ? rawDiff : 'normal';
       const noAccessoryRun = Boolean(p.noAccessoryRun);
+      const rawTimeSec = Math.floor(Number(p.totalTimeSec ?? 0));
+      const runTimeSec = Number.isFinite(rawTimeSec) && rawTimeSec >= 10 && rawTimeSec <= 36000 ? rawTimeSec : 0;
       const reward = grantTowerClearedReward(me, floor, diff);
       let newlyUnlockedAchievements: string[] = [];
       if (floor > 0) {
@@ -3244,15 +3429,24 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           if (noAccessoryRun) {
             me.stats.towerNoAccClears = (me.stats.towerNoAccClears || 0) + 1;
           }
+          if (runTimeSec > 0) {
+            const prevBest = me.stats.towerBestTimeSec || 0;
+            me.stats.towerBestTimeSec = prevBest > 0 ? Math.min(prevBest, runTimeSec) : runTimeSec;
+          }
         }
         const towerEval = evaluateTowerAchievements(me.stats, me.unlockedAchievements);
         const applied = applyServerAchievementEval(me, towerEval);
         newlyUnlockedAchievements = applied.newlyUnlockedAch;
       }
+      const lifeEval = evaluateLifetimeAchievements(me.stats, me.unlockedAchievements);
+      if (lifeEval.newlyUnlocked.length > 0) {
+        const appliedLife = applyServerAchievementEval(me, lifeEval);
+        newlyUnlockedAchievements = [...newlyUnlockedAchievements, ...appliedLife.newlyUnlockedAch];
+      }
       ack?.({ ok: true, reward, newlyUnlockedAchievements, cloudProfile: toCloudProfileSyncData(me) });
     });
 
-    socket.on('tower:pay_entry', (_payload: unknown, ack?: (res: AckResult) => void) => {
+    socket.on('tower:pay_entry', (payload: unknown, ack?: (res: AckResult) => void) => {
       const me = getAuthedUser(socket);
       if (!me) {
         ack?.({ ok: false, error: 'Cần đăng nhập.' });
@@ -3269,11 +3463,17 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         });
         return;
       }
-      const res = chargeTowerEntryFee(me, TOWER_ENTRY_FEE_COINS);
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const diff: TowerDifficulty =
+        p.difficulty === 'easy' || p.difficulty === 'normal' || p.difficulty === 'hard' || p.difficulty === 'expert'
+          ? p.difficulty
+          : 'normal';
+      const entryFee = getTowerEntryFee(diff);
+      const res = chargeTowerEntryFee(me, entryFee);
       if (!res.ok) {
         ack?.({
           ok: false,
-          error: `Bạn không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu phí tham gia Leo Tháp!`,
+          error: `Bạn không đủ ${entryFee.toLocaleString()} Xu phí tham gia Leo Tháp (${diff.toUpperCase()})!`,
         });
         return;
       }

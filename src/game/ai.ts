@@ -669,13 +669,55 @@ export class BotController {
           ) {
             out.skill1 = true; // Rewind!
             choseSkill = true;
-          } else if (
-            self.def.id === 'mahoraga' &&
-            self.hp < self.maxHp * 0.7 &&
-            skillReady[2]
-          ) {
-            out.skill3 = true; // Last Man Standing!
-            choseSkill = true;
+          } else if (self.def.id === 'mahoraga') {
+            if (self.isRageActive) {
+              if (skillReady[2] && dist < 860) {
+                out.skill3 = true; // World-Cutting Slash (full map + heal + wheel)
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 700) {
+                out.skill1 = true; // Teleport 3 heavy slashes
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 680) {
+                out.skill2 = true; // Long dash cleave / full-map airborne slash
+                choseSkill = true;
+              }
+            } else {
+              const canSpinMore = Object.values(self.mahoSkillDmgReduction || {}).reduce((acc, v) => acc + v, 0) < 0.89;
+              if (skillReady[0] && canSpinMore && (dist > 260 || Math.random() < 0.45)) {
+                out.skill1 = true; // Spin Dharma Wheel (-10% enemy skill dmg)
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 380) {
+                out.skill2 = true; // Rush -> Uppercut -> Slam combo
+                choseSkill = true;
+              } else if (skillReady[2] && dist < 920) {
+                out.skill3 = true; // Super-fast air slash
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'sasuke') {
+            if (self.isRageActive) {
+              if (skillReady[2] && dist < 920) {
+                out.skill3 = true; // Indra's Arrow
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 660) {
+                out.skill2 = true; // Chibaku Tensei
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 680) {
+                out.skill1 = true; // Rinnegan Chidori + Amaterasu
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[2] && opp.sasukeAmaterasuTimer <= 1.0 && dist < 720) {
+                out.skill3 = true; // Amaterasu (-10 HP/s for 10s)
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 440) {
+                out.skill2 = true; // Chidori guard break + stun
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 560) {
+                out.skill1 = true; // Fire breath / airborne teleport fireball
+                choseSkill = true;
+              }
+            }
           } else if (
             self.def.id === 'baoc' &&
             self.hp < self.maxHp * 0.75 &&
@@ -972,13 +1014,9 @@ export class BotController {
             choseSkill = false;
           } else {
             // General skill selection by range
-            const canMahoCopy =
-              self.def.id !== 'mahoraga' ||
-              Boolean(self.copiedSkill) ||
-              self.copyableSkills.length > 0;
             const candidates: (0 | 1 | 2)[] = [];
             if (skillReady[0] && dist < 560) candidates.push(0);
-            if (skillReady[1] && dist < 440 && canMahoCopy) candidates.push(1);
+            if (skillReady[1] && dist < 440) candidates.push(1);
             if (skillReady[2] && dist < 380) candidates.push(2);
 
             if (candidates.length > 0 && (!canPunch || Math.random() < (difficulty === 'easy' ? 0.52 : 0.78))) {

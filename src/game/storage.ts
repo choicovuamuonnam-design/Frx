@@ -11,6 +11,12 @@ import {
 } from './shopData';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './skins';
 import {
+  collectMissingTitleRewards,
+  evaluateCollectionAchievements,
+  evaluateLifetimeAchievements,
+  evaluateOnlineAchievements,
+} from './achievementEvaluator';
+import {
   GameSettings,
   PlayerKeyBindings,
   PublicRecentMatch,
@@ -153,6 +159,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     towerHardClears: 0,
     towerExpertClears: 0,
     towerNoAccClears: 0,
+    towerBestTimeSec: 0,
     characterUpgradeProgress: {},
   },
   missions: createInitialMissionState(),
@@ -403,6 +410,7 @@ export function loadSaveData(): SaveData {
         towerHardClears: safeNum(parsed.stats?.towerHardClears, 0),
         towerExpertClears: safeNum(parsed.stats?.towerExpertClears, 0),
         towerNoAccClears: safeNum(parsed.stats?.towerNoAccClears, 0),
+        towerBestTimeSec: safeNum(parsed.stats?.towerBestTimeSec, 0),
         characterUpgradeProgress: (() => {
           const out: Record<string, import('./types').CharacterUpgradeProgress> = {};
           const rawMap = parsed.stats?.characterUpgradeProgress;
@@ -476,6 +484,29 @@ export function loadSaveData(): SaveData {
           ? parsed.unlockedTitles.filter((t): t is string => typeof t === 'string' && validSet.has(t))
           : [];
         if (!raw.includes('title_rookie')) raw.unshift('title_rookie');
+        const achList = Array.isArray(parsed.stats?.unlockedAchievements)
+          ? [...parsed.stats.unlockedAchievements]
+          : [];
+        const colEval = evaluateCollectionAchievements(parsed.ownedSkins, parsed.ownedCosmetics, achList);
+        const onlEval = evaluateOnlineAchievements(parsed.stats, [...achList, ...colEval.newlyUnlocked]);
+        const lifeEval = evaluateLifetimeAchievements(parsed.stats, [
+          ...achList,
+          ...colEval.newlyUnlocked,
+          ...onlEval.newlyUnlocked,
+        ]);
+        const allAch = [...achList, ...colEval.newlyUnlocked, ...onlEval.newlyUnlocked, ...lifeEval.newlyUnlocked];
+        if ((Number(parsed.stats?.matchesWon || 0) >= 1) && !allAch.includes('ach_first_win')) {
+          allAch.push('ach_first_win');
+        }
+        const backfilled = [
+          ...colEval.titleRewards,
+          ...onlEval.titleRewards,
+          ...lifeEval.titleRewards,
+          ...collectMissingTitleRewards(allAch, raw),
+        ];
+        for (const tid of backfilled) {
+          if (validSet.has(tid) && !raw.includes(tid)) raw.push(tid);
+        }
         return Array.from(new Set(raw));
       })(),
       equippedTitle: (() => {

@@ -263,6 +263,11 @@ export function stripFighterForStateDelta(nf: NetFighterState): NetFighterState 
   if (nf.nohnDomainTimer) out.nohnDomainTimer = nf.nohnDomainTimer;
   if (nf.nohnShadowArmyCount) out.nohnShadowArmyCount = nf.nohnShadowArmyCount;
   if (nf.nohnMutilateTimer) out.nohnMutilateTimer = nf.nohnMutilateTimer;
+  if (nf.mahoWheelSpinTimer) out.mahoWheelSpinTimer = nf.mahoWheelSpinTimer;
+  if (nf.sasukeAmaterasuTimer) out.sasukeAmaterasuTimer = nf.sasukeAmaterasuTimer;
+  if (nf.sasukeChidoriTimer) out.sasukeChidoriTimer = nf.sasukeChidoriTimer;
+  if (nf.sasukeChibakuTimer) out.sasukeChibakuTimer = nf.sasukeChibakuTimer;
+  if (nf.sasukeReviveUsed) out.sasukeReviveUsed = true;
   if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
   if (nf.activeBeam) out.activeBeam = nf.activeBeam;
   if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;

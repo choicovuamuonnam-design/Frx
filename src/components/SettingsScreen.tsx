@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, RotateCcw } from 'lucide-react';
 import {
   DEFAULT_P1_KEYS,
   DEFAULT_P2_KEYS,
@@ -8,6 +8,7 @@ import {
   formatKeyCode,
 } from '../game/storage';
 import { soundEngine } from '../game/audio';
+import { socialClient } from '../game/socialClient';
 import { ControlAction, GameSettings, GraphicsQuality } from '../game/types';
 
 interface SettingsScreenProps {
@@ -38,6 +39,56 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 }) => {
   const [listening, setListening] = useState<{ player: 0 | 1; action: ControlAction } | null>(null);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState(() => socialClient.getState().user);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwNotice, setPwNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    const unsub = socialClient.subscribe(() => {
+      setAuthUser(socialClient.getState().user);
+    });
+    return unsub;
+  }, []);
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwNotice(null);
+    if (!currentPassword) {
+      setPwNotice({ type: 'err', text: 'Vui lòng nhập mật khẩu hiện tại.' });
+      return;
+    }
+    if (newPassword.length < 6 || newPassword.length > 64) {
+      setPwNotice({ type: 'err', text: 'Mật khẩu mới phải từ 6 đến 64 ký tự.' });
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPwNotice({ type: 'err', text: 'Mật khẩu mới phải khác mật khẩu hiện tại.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwNotice({ type: 'err', text: 'Xác nhận mật khẩu mới không khớp.' });
+      return;
+    }
+    setPwBusy(true);
+    const res = await socialClient.changePassword(currentPassword, newPassword);
+    setPwBusy(false);
+    if (!res.ok) {
+      setPwNotice({ type: 'err', text: res.error || 'Không thể đổi mật khẩu.' });
+      return;
+    }
+    soundEngine.playSfx('click');
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPwNotice({
+      type: 'ok',
+      text: res.message || 'Đổi mật khẩu thành công! Các phiên đăng nhập khác đã được đăng xuất.',
+    });
+  };
 
   useEffect(() => {
     if (!listening) return;
@@ -477,6 +528,81 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               Bạn cũng có thể kéo thả vị trí từng nút và chỉnh cỡ riêng ngay trong trận đấu bằng nút Chỉnh nút.
             </p>
           </div>
+
+          {authUser && (
+            <form
+              onSubmit={handleChangePassword}
+              className="bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                  <h2 className="font-display text-xl font-bold uppercase text-white truncate">
+                    Đổi Mật Khẩu
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPasswords((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-slate-200 px-2 py-1 rounded bg-[#0F131F] border border-slate-700"
+                >
+                  {showPasswords ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {showPasswords ? 'Ẩn' : 'Hiện'}
+                </button>
+              </div>
+
+              <p className="text-[11px] text-slate-400">
+                Tài khoản: <span className="text-slate-200 font-semibold">{authUser.username}</span>
+              </p>
+
+              <div className="space-y-2.5">
+                <input
+                  type={showPasswords ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Mật khẩu hiện tại"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#0B0D14] border border-slate-700 text-sm text-white focus:border-amber-400 outline-none"
+                />
+                <input
+                  type={showPasswords ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Mật khẩu mới (6–64 ký tự)"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#0B0D14] border border-slate-700 text-sm text-white focus:border-amber-400 outline-none"
+                />
+                <input
+                  type={showPasswords ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Nhập lại mật khẩu mới"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#0B0D14] border border-slate-700 text-sm text-white focus:border-amber-400 outline-none"
+                />
+              </div>
+
+              {pwNotice && (
+                <div
+                  className={`text-xs px-3 py-2 rounded-lg border ${
+                    pwNotice.type === 'ok'
+                      ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
+                      : 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+                  }`}
+                >
+                  {pwNotice.text}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={pwBusy}
+                className="w-full min-h-[42px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-xs uppercase tracking-wide transition-colors"
+              >
+                {pwBusy ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+              </button>
+            </form>
+          )}
         </div>
       </div>
     </div>

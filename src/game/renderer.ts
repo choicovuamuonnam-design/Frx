@@ -1229,6 +1229,68 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(z.x, z.y, 12 + Math.sin(time * 16) * 2.5, 0, Math.PI * 2);
       ctx.fill();
+    } else if (z.kind === 'sasuke_amaterasu') {
+      // Amaterasu: black-purple hellfire flames licking up from ground
+      const w = z.radius * 2;
+      const flameCount = 9;
+      for (let i = 0; i < flameCount; i++) {
+        const fx = z.x - z.radius * 0.8 + (i / (flameCount - 1)) * w * 0.8;
+        const fh = 34 + Math.sin(time * 13 + i * 1.9) * 14 + (i % 2 === 0 ? 12 : 0);
+        ctx.fillStyle = 'rgba(147, 51, 234, 0.58)';
+        ctx.beginPath();
+        ctx.moveTo(fx - 13, z.y + 2);
+        ctx.quadraticCurveTo(fx - 4, z.y - fh * 0.7, fx + Math.sin(time * 11 + i) * 5, z.y - fh - 6);
+        ctx.quadraticCurveTo(fx + 6, z.y - fh * 0.65, fx + 13, z.y + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#090D16';
+        ctx.beginPath();
+        ctx.moveTo(fx - 8, z.y + 2);
+        ctx.quadraticCurveTo(fx - 2, z.y - fh * 0.55, fx + Math.sin(time * 15 + i) * 3, z.y - fh * 0.88);
+        ctx.quadraticCurveTo(fx + 4, z.y - fh * 0.5, fx + 8, z.y + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (z.kind === 'sasuke_chibaku') {
+      // Chibaku Tensei: floating dark rock sphere with violet gravity core and rising debris
+      const prog = Math.max(0, Math.min(1, 1 - z.life / Math.max(0.01, z.maxLife)));
+      const rockR = 34 + prog * 68;
+      // Gravity rings
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, rockR + 20 + Math.sin(time * 18) * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      // Rising gravel streaks from ground
+      for (let i = 0; i < 6; i++) {
+        const ang = time * 4 + (i * Math.PI) / 3;
+        const dx = Math.cos(ang) * (rockR + 36);
+        const dy = Math.sin(ang) * (rockR + 36);
+        ctx.fillStyle = '#57534E';
+        ctx.fillRect(z.x + dx - 5, z.y + dy - 5, 10, 10);
+      }
+      // Rock sphere shell
+      ctx.fillStyle = '#292524';
+      ctx.strokeStyle = '#A855F7';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, rockR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Jagged cracks showing glowing purple energy inside
+      ctx.strokeStyle = '#E9D5FF';
+      ctx.lineWidth = 2.2;
+      for (let c = 0; c < 5; c++) {
+        const ca = (c * Math.PI * 2) / 5 + time * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(z.x + Math.cos(ca) * rockR * 0.2, z.y + Math.sin(ca) * rockR * 0.2);
+        ctx.lineTo(z.x + Math.cos(ca + 0.25) * rockR * 0.72, z.y + Math.sin(ca + 0.25) * rockR * 0.72);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#090D16';
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, 12, 0, Math.PI * 2);
+      ctx.fill();
     } else if (z.kind === 'banana_peel') {
       // Splayed yellow banana peel stun trap
       ctx.translate(z.x, z.y - 3);
@@ -1948,6 +2010,90 @@ export class GameRenderer {
       ctx.fillStyle = '#FAF5FF';
       ctx.beginPath();
       ctx.arc(0, 0, pr.radius * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'maho_air_slash') {
+      // Super-fast crescent air slash wave
+      const ang = Math.atan2(pr.vy, pr.vx);
+      ctx.rotate(ang);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(-6, 0, pr.radius * 1.45, pr.radius * 1.1, 0, -Math.PI * 0.55, Math.PI * 0.55);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(-10, 0, pr.radius * 1.15, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.stroke();
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(-6, 0, pr.radius * 1.25, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.stroke();
+    } else if (pr.kind === 'maho_space_slash') {
+      // Colossal dimensional rift World-Cutting Slash!
+      const dir = pr.vx >= 0 ? 1 : -1;
+      ctx.scale(dir, 1);
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(-18, 0, pr.radius * 2.2, pr.radius * 1.35, 0, -Math.PI * 0.52, Math.PI * 0.52);
+      ctx.fill();
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(-20, 0, pr.radius * 1.22, -Math.PI * 0.48, Math.PI * 0.48);
+      ctx.stroke();
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(-16, 0, pr.radius * 1.28, -Math.PI * 0.46, Math.PI * 0.46);
+      ctx.stroke();
+    } else if (pr.kind === 'sasuke_fireball') {
+      // Great Fireball jutsu (Katon: Gokakyu no Jutsu)
+      const ang = Math.atan2(pr.vy, pr.vx);
+      ctx.rotate(ang);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.4)';
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.radius * 1.48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#EA580C';
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.radius * 1.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(pr.radius * 0.15, 0, pr.radius * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'sasuke_indra_arrow') {
+      // Giant violet-cyan Indra's Arrow!
+      const ang = Math.atan2(pr.vy, pr.vx);
+      ctx.rotate(ang);
+      // Outer lightning halo
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(-pr.radius * 2.6, 0);
+      ctx.lineTo(pr.radius * 1.6, 0);
+      ctx.stroke();
+      // Main shaft
+      ctx.fillStyle = '#C084FC';
+      ctx.beginPath();
+      ctx.moveTo(pr.radius * 1.85, 0);
+      ctx.lineTo(pr.radius * 0.65, -pr.radius * 0.68);
+      ctx.lineTo(pr.radius * 0.8, -pr.radius * 0.24);
+      ctx.lineTo(-pr.radius * 2.5, -pr.radius * 0.2);
+      ctx.lineTo(-pr.radius * 2.5, pr.radius * 0.2);
+      ctx.lineTo(pr.radius * 0.8, pr.radius * 0.24);
+      ctx.lineTo(pr.radius * 0.65, pr.radius * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(pr.radius * 1.55, 0);
+      ctx.lineTo(pr.radius * 0.72, -pr.radius * 0.22);
+      ctx.lineTo(-pr.radius * 2.2, -pr.radius * 0.08);
+      ctx.lineTo(-pr.radius * 2.2, pr.radius * 0.08);
+      ctx.lineTo(pr.radius * 0.72, pr.radius * 0.22);
+      ctx.closePath();
       ctx.fill();
     } else if (pr.kind === 'volcano_magma') {
       // Volcano Eruption Magma Rock
@@ -4954,11 +5100,18 @@ export class GameRenderer {
       }
 
       case 'mahoraga': {
+        const wheelSpinFast = isSkill;
         ctx.save();
         ctx.translate(-4, -92 + bob);
-        ctx.rotate(t * (isRage ? 4.5 : 1.8));
-        ctx.strokeStyle = sa || '#F59E0B';
-        ctx.lineWidth = 3.5;
+        if (wheelSpinFast) {
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.34)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 34, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.rotate(t * (wheelSpinFast ? 14 : isRage ? 4.5 : 1.8));
+        ctx.strokeStyle = wheelSpinFast ? '#FEF08A' : sa || '#F59E0B';
+        ctx.lineWidth = wheelSpinFast ? 5 : 3.5;
         ctx.beginPath();
         ctx.arc(0, 0, 22, 0, Math.PI * 2);
         ctx.stroke();
@@ -6877,6 +7030,93 @@ export class GameRenderer {
         break;
       }
 
+      case 'sasuke': {
+        // Sasuke: indigo-white shinobi attire, purple rope belt, spiky dark hair, Sharingan / Rinnegan in Rage, purple Susanoo ribcage in Rage, Chidori orb!
+        const sTop = skinDef?.primaryColor || '#F8FAFC';
+        const sPants = skinDef?.secondaryColor || '#1E1B4B';
+        const sRope = skinDef?.accentColor || '#A855F7';
+        if (isRage) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+          ctx.lineWidth = 4;
+          for (let r = -1; r <= 1; r++) {
+            ctx.beginPath();
+            ctx.arc(0, -44 + bob + r * 12, 34 - Math.abs(r) * 3, Math.PI * 0.75, Math.PI * 2.25);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        drawLegs(sPants, '#0F172A');
+        drawTorso(30, 38, sTop);
+        // Thick purple braided rope belt (Shimenawa)
+        ctx.fillStyle = sRope;
+        ctx.fillRect(-17, -34 + bob, 34, 9);
+        ctx.strokeStyle = '#581C87';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-17, -29 + bob);
+        ctx.lineTo(17, -29 + bob);
+        ctx.stroke();
+        // Flowing sash behind back
+        ctx.fillStyle = sPants;
+        ctx.beginPath();
+        ctx.moveTo(-12, -32 + bob);
+        ctx.lineTo(-26, -6 + bob + Math.sin(t * 10) * 3);
+        ctx.lineTo(-8, -8 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Head & iconic spiky dark indigo hair
+        drawHead(13, '#F1D4C2', -2);
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.moveTo(-14, -74 + bob);
+        ctx.lineTo(-22, -88 + bob);
+        ctx.lineTo(-10, -84 + bob);
+        ctx.lineTo(-12, -96 + bob);
+        ctx.lineTo(-2, -87 + bob);
+        ctx.lineTo(5, -94 + bob);
+        ctx.lineTo(9, -83 + bob);
+        ctx.lineTo(18, -82 + bob);
+        ctx.lineTo(13, -68 + bob);
+        ctx.lineTo(6, -74 + bob);
+        ctx.lineTo(-5, -73 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Sharingan (crimson) / Rinnegan (purple in Rage) glowing eyes
+        ctx.fillStyle = isRage ? '#C084FC' : '#EF4444';
+        ctx.shadowColor = isRage ? '#A855F7' : '#EF4444';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(-2, -70 + bob, 2.2, 0, Math.PI * 2);
+        ctx.arc(6, -70 + bob, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        // Katana on back/hip
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-26, -24 + bob);
+        ctx.lineTo(24 + armPunch * 0.5, -52 + bob);
+        ctx.stroke();
+        // Crackling Chidori lightning fist!
+        if (isSkill) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+          ctx.beginPath();
+          ctx.arc(24 + armPunch, -46 + bob, 16 + Math.sin(t * 42) * 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#E0F2FE';
+          ctx.lineWidth = 2.5;
+          for (let l = 0; l < 4; l++) {
+            const la = t * 24 + (l * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(24 + armPunch, -46 + bob);
+            ctx.lineTo(24 + armPunch + Math.cos(la) * 26, -46 + bob + Math.sin(la) * 26);
+            ctx.stroke();
+          }
+        }
+        break;
+      }
+
       case 'boss_void_emperor': {
         // Hắc Đế Hư Không: Armored dark sovereign cloak, horned crown, glowing void runes & abyss blade
         drawLegs('#1E1B4B', '#090D14');
@@ -8062,6 +8302,29 @@ export class GameRenderer {
         };
         drawCutinBlade(-0.62);
         drawCutinBlade(0.62);
+        break;
+      }
+
+      case 'sasuke': {
+        // Rinnegan purple concentric rings emblem
+        ctx.fillStyle = '#6B21A8';
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#1E1B4B';
+        ctx.lineWidth = 3.5;
+        for (const r of [18, 34, 52]) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#090D16';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 

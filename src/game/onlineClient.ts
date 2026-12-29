@@ -568,6 +568,36 @@ class OnlineClientService {
       }
     );
 
+    socket.on(
+      'duel:forced_start',
+      (payload: {
+        role?: OnlineRole;
+        memberId?: string;
+        playerToken?: string;
+        room?: OnlineRoomState;
+        chatHistory?: OnlineChatMessage[];
+        opponentName?: string;
+        isTarget?: boolean;
+      }) => {
+        if (!payload?.room || !payload.playerToken) return;
+        this.playerToken = payload.playerToken;
+        this.lastSnapshotCache = null;
+        this.state.memberId = payload.memberId || null;
+        this.state.role = payload.role || this.resolveRoleFromRoom(payload.room);
+        this.state.room = payload.room;
+        this.state.chatMessages = Array.isArray(payload.chatHistory) ? payload.chatHistory.slice(-60) : [];
+        this.state.matchmaking = {
+          ...this.state.matchmaking,
+          searching: false,
+          waitingCount: 0,
+        };
+        this.state.error = null;
+        this.emitState();
+        soundEngine.playSfx('notify');
+        this.dispatchCustom('duel:forced_start', payload);
+      }
+    );
+
     if (!this.pingTimer) {
       scheduleNextPing(1200);
     }
@@ -884,6 +914,23 @@ class OnlineClientService {
   public triggerFinisher(victoryEffectId?: string | null): void {
     if (!this.socket?.connected) return;
     this.socket.emit('battle:trigger_finisher', { victoryEffectId: victoryEffectId ?? undefined });
+  }
+
+  public async challengeBountyTarget(payload: {
+    targetUserId: string;
+    characterId: string;
+    characterLevel?: number;
+    skinId?: string | null;
+    victoryEffectId?: string | null;
+    accessories?: string[];
+    accessoryLevels?: Record<string, number>;
+  }): Promise<{ ok: boolean; error?: string; message?: string; queued?: boolean; roomCode?: string }> {
+    const socket = this.ensureConnected();
+    return new Promise((resolve) => {
+      socket.emit('bounty:challenge', payload, (res: { ok: boolean; error?: string; message?: string; queued?: boolean; roomCode?: string }) => {
+        resolve(res || { ok: false, error: 'Không thể gửi lời thách đấu.' });
+      });
+    });
   }
 }
 

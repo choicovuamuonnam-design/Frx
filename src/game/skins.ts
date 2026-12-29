@@ -578,6 +578,16 @@ const CHAR_SKIN_TEMPLATES: {
       { suffix: 'sovereign', titlePrefix: 'Night Sovereign', rarity: 'legendary', buffStat: 'damage', buffValue: 0.05, primaryColor: '#090D16', secondaryColor: '#1E1B4B', accentColor: '#67E8F9', auraColor: '#818CF8' },
     ],
   },
+  {
+    charId: 'sasuke',
+    charName: 'Sasuke',
+    presets: [
+      { suffix: 'wanderer', titlePrefix: 'Shadow Wanderer', rarity: 'common', buffStat: 'speed', buffValue: 0.01, primaryColor: '#312E81', secondaryColor: '#0F172A', accentColor: '#A855F7', auraColor: '#6366F1' },
+      { suffix: 'bolt', titlePrefix: 'Storm Lightning', rarity: 'rare', buffStat: 'critRate', buffValue: 0.02, primaryColor: '#1D4ED8', secondaryColor: '#0B1120', accentColor: '#38BDF8', auraColor: '#0EA5E9' },
+      { suffix: 'amaterasu', titlePrefix: 'Black Flame', rarity: 'epic', buffStat: 'damage', buffValue: 0.03, primaryColor: '#111827', secondaryColor: '#020617', accentColor: '#C084FC', auraColor: '#7E22CE' },
+      { suffix: 'susanoo', titlePrefix: 'Indra Sovereign', rarity: 'legendary', buffStat: 'damage', buffValue: 0.05, primaryColor: '#4C1D95', secondaryColor: '#090D16', accentColor: '#E879F9', auraColor: '#A855F7' },
+    ],
+  },
 ];
 
 export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {

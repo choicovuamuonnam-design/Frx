@@ -18,6 +18,7 @@ import {
   emitCloudProfileToUser,
   getAuthenticatedUserBySocketId,
   getPresenceStats,
+  getPrimarySocketIdForUser,
   recordServerValidatedMatchResult,
   setupSocial,
   updateSocketPing,
@@ -33,11 +34,11 @@ import { computeRaidRewardShares, RAID_BALANCE, RAID_BOSS_ID } from './src/game/
 import { RANK_BALANCE } from './src/game/ranks';
 import { ACCESSORIES, MAX_ACCESSORY_SLOTS } from './src/game/shopData';
 import {
+  getTowerEntryFee,
   getTowerFloorDifficulty,
   getTowerFloorReward,
   isTowerBossFloor,
   rollRandomTowerMapId,
-  TOWER_ENTRY_FEE_COINS,
   TOWER_ROUND_TIME_SEC,
   TOWER_TOTAL_FLOORS,
   type TowerDifficulty,
@@ -149,6 +150,7 @@ interface RoomInternal {
   lastPingBroadcastAt?: number;
   towerEntryPaid?: boolean;
   towerRageByPlayer?: Record<string, number>;
+  forcedDuel?: { challengerUserId: string; targetUserId: string };
   simEngine: GameEngine | null;
 }
 
@@ -217,6 +219,209 @@ const rooms = new Map<string, RoomInternal>();
 const socketToRoom = new Map<string, { code: string; memberId: string }>();
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 const matchmakingQueue = new Map<string, MatchmakeEntry>();
+
+interface PendingForcedDuel {
+  challengerUserId: string;
+  challengerName: string;
+  challengerCharId: string;
+  challengerCharLevel: number;
+  challengerSkinId: string | null;
+  challengerVictoryEffectId: string | null;
+  challengerAccessories: string[];
+  challengerAccessoryLevels: Record<string, number>;
+  targetUserId: string;
+  targetName: string;
+  createdAt: number;
+}
+const pendingForcedDuels = new Map<string, PendingForcedDuel>();
+
+function findActiveRoomForUser(userId: string): RoomInternal | null {
+  for (const r of rooms.values()) {
+    const seated = [r.host, ...r.members];
+    if (seated.some((p) => p.userId === userId && p.connected)) {
+      return r;
+    }
+  }
+  return null;
+}
+
+function launchForcedDuel(io: Server, duel: PendingForcedDuel): { ok: boolean; error?: string; roomCode?: string } {
+  const cSockId = getPrimarySocketIdForUser(duel.challengerUserId);
+  const tSockId = getPrimarySocketIdForUser(duel.targetUserId);
+  if (!cSockId) return { ok: false, error: 'Người thách đấu đã ngoại tuyến.' };
+  if (!tSockId) return { ok: false, error: 'Mục tiêu hiện không trực tuyến.' };
+  const cSock = io.sockets.sockets.get(cSockId);
+  const tSock = io.sockets.sockets.get(tSockId);
+  if (!cSock || !tSock) return { ok: false, error: 'Không tìm thấy kết nối người chơi.' };
+
+  const targetUser = getUserById(duel.targetUserId);
+  const targetCharId =
+    (targetUser?.unlockedCharacters && targetUser.unlockedCharacters[0]) || 'doraemon';
+  const targetCharLevel = targetUser?.characterLevels?.[targetCharId] || 1;
+  const targetSkinId = targetUser?.equippedSkins?.[targetCharId] || null;
+  const targetAccessories = Array.isArray(targetUser?.unlockedAccessories)
+    ? targetUser!.unlockedAccessories.slice(0, MAX_ACCESSORY_SLOTS)
+    : [];
+  const targetAccLevels = targetUser?.accessoryLevels || {};
+
+  pendingForcedDuels.delete(duel.targetUserId);
+  leavePreviousMembership(io, cSock);
+  leavePreviousMembership(io, tSock);
+
+  const code = generateRoomCode();
+  const hostMemberId = crypto.randomUUID().slice(0, 10);
+  const guestMemberId = crypto.randomUUID().slice(0, 10);
+  const hostToken = crypto.randomUUID();
+  const guestToken = crypto.randomUUID();
+  const now = Date.now();
+  const randomMap = rollRandomTowerMapId();
+
+  const room: RoomInternal = {
+    code,
+    roomName: `Truy Nã: ${duel.challengerName} vs ${duel.targetName}`.slice(0, 28),
+    visibility: 'private',
+    maxPlayers: 2,
+    autoRotateWinner: false,
+    status: 'countdown',
+    countdownSeconds: 3,
+    countdownTimer: null,
+    forcedDuel: { challengerUserId: duel.challengerUserId, targetUserId: duel.targetUserId },
+    host: {
+      id: hostMemberId,
+      userId: duel.challengerUserId,
+      role: 'host',
+      team: 0,
+      socketId: cSock.id,
+      token: hostToken,
+      name: duel.challengerName,
+      characterId: duel.challengerCharId,
+      characterLevel: duel.challengerCharLevel,
+      skinId: duel.challengerSkinId,
+      victoryEffectId: duel.challengerVictoryEffectId,
+      accessories: duel.challengerAccessories,
+      accessoryLevels: duel.challengerAccessoryLevels,
+      ready: true,
+      connected: true,
+      wins: 0,
+      pingMs: null,
+      jitterMs: null,
+      disconnectTimer: null,
+    },
+    members: [
+      {
+        id: guestMemberId,
+        userId: duel.targetUserId,
+        role: 'guest',
+        team: 1,
+        socketId: tSock.id,
+        token: guestToken,
+        name: duel.targetName,
+        characterId: targetCharId,
+        characterLevel: targetCharLevel,
+        skinId: targetSkinId,
+        victoryEffectId: null,
+        accessories: targetAccessories,
+        accessoryLevels: targetAccLevels,
+        ready: true,
+        connected: true,
+        wins: 0,
+        pingMs: null,
+        jitterMs: null,
+        disconnectTimer: null,
+      },
+    ],
+    activeChallengerId: guestMemberId,
+    rules: {
+      variant: 'standard',
+      queueMode: 'unranked',
+      teamSize: 1,
+      mapId: randomMap,
+      roundTime: 99,
+      totalRounds: 3,
+      weather: 'random',
+      dynamicWeather: false,
+      rageEnabled: true,
+      weatherEffectsEnabled: true,
+    },
+    expiresAt: now + ROOM_IDLE_TTL_MS,
+    lastActivityAt: now,
+    lastInputSeqByMember: new Map(),
+    lastSnapshotTick: -1,
+    lastSnapshot: null,
+    chatHistory: [],
+    simEngine: null,
+  };
+
+  rooms.set(code, room);
+  socketToRoom.set(cSock.id, { code, memberId: hostMemberId });
+  socketToRoom.set(tSock.id, { code, memberId: guestMemberId });
+  cSock.join(code);
+  tSock.join(code);
+
+  const pubRoom = toPublicRoom(room);
+  cSock.emit('duel:forced_start', {
+    role: 'host',
+    memberId: hostMemberId,
+    playerToken: hostToken,
+    room: pubRoom,
+    chatHistory: [],
+    opponentName: duel.targetName,
+    isTarget: false,
+  });
+  tSock.emit('duel:forced_start', {
+    role: 'guest',
+    memberId: guestMemberId,
+    playerToken: guestToken,
+    room: pubRoom,
+    chatHistory: [],
+    opponentName: duel.challengerName,
+    isTarget: true,
+  });
+  io.to(code).emit('room:state', pubRoom);
+  io.to(code).emit('social:notice', {
+    type: 'warn',
+    text: `TRUY NÃ THÁCH ĐẤU! ${duel.challengerName} vs ${duel.targetName} — Thắng: +100 RP cho người bị truy nã, Thua: -20 RP!`,
+  });
+
+  room.countdownTimer = setInterval(() => {
+    if (!rooms.has(code) || room.status !== 'countdown') {
+      cancelCountdown(room);
+      return;
+    }
+    room.countdownSeconds -= 1;
+    if (room.countdownSeconds <= 0) {
+      cancelCountdown(room);
+      room.status = 'playing';
+      room.countdownSeconds = 0;
+      room.activeMatchToken = issueMatchVerificationToken(room.host.userId, room.code);
+      room.matchStartedAt = Date.now();
+      touchRoom(room);
+      const startedPub = toPublicRoom(room);
+      io.to(code).emit('room:state', startedPub);
+      io.to(code).emit('room:match_start', { ...startedPub, matchToken: room.activeMatchToken });
+      startServerRoomSimulation(io, room);
+    } else {
+      io.to(code).emit('room:state', toPublicRoom(room));
+    }
+  }, 1000);
+
+  return { ok: true, roomCode: code };
+}
+
+function checkAndLaunchPendingForcedDuels(io: Server, room: RoomInternal): void {
+  const seated = [room.host, ...room.members];
+  for (const pl of seated) {
+    if (!pl.userId) continue;
+    const pending = pendingForcedDuels.get(pl.userId);
+    if (pending) {
+      // Wait a tiny beat so clients receive round/match state before transitioning
+      pendingForcedDuels.delete(pl.userId);
+      setTimeout(() => {
+        launchForcedDuel(io, pending);
+      }, 450);
+    }
+  }
+}
 
 function checkRateLimit(socketId: string, bucket: string, maxCount: number, windowMs: number): boolean {
   const key = `${socketId}:${bucket}`;
@@ -897,6 +1102,19 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
             });
           }
         }
+        // Forced bounty duel RP stakes for the challenged ("người bị truy nã"): Win +100 RP, Lose -20 RP
+        if (room.forcedDuel && pl.userId === room.forcedDuel.targetUserId) {
+          const rpDelta = won ? 100 : -20;
+          authedUser.rankPoints = Math.max(0, Math.floor((authedUser.rankPoints || 0) + rpDelta));
+          rankDeltas[pl.id] = rpDelta;
+          scheduleSave();
+          io.to(pl.socketId).emit('social:notice', {
+            type: won ? 'success' : 'warn',
+            text: won
+              ? `PHẢN KÍCH TRUY NÃ THÀNH CÔNG! Bạn thắng trận thách đấu và nhận +100 RP! (Hiện tại: ${authedUser.rankPoints} RP)`
+              : `THẤT BẠI TRUY NÃ! Bạn thua trận thách đấu và bị trừ -20 RP. (Hiện tại: ${authedUser.rankPoints} RP)`,
+          });
+        }
         emitCloudProfileToUser(authedUser.id);
       }
       broadcastPayload = {
@@ -912,6 +1130,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
   io.to(room.code).emit('battle:match_over', broadcastPayload);
   io.to(room.code).emit('room:state', toPublicRoom(room));
   broadcastPublicRooms(io);
+  checkAndLaunchPendingForcedDuels(io, room);
 }
 
 function startServerRoomSimulation(io: Server, room: RoomInternal): void {
@@ -1071,6 +1290,9 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
   };
 
   engine.setOnHostSnapshot(emitSnapshot);
+  engine.setOnRoundEnd(() => {
+    checkAndLaunchPendingForcedDuels(io, room);
+  });
   room.simEngine = engine;
   engine.start();
   emitSnapshot(engine.exportNetSnapshot());
@@ -1199,10 +1421,11 @@ function validateMatchReady(room: RoomInternal): { ok: boolean; error?: string }
             error: `${p.name} đã hết lượt Leo Tháp hôm nay (${TOWER_DAILY_LIMIT}/${TOWER_DAILY_LIMIT})!`,
           };
         }
-        if (u && (u.coins || 0) < TOWER_ENTRY_FEE_COINS) {
+        const towerEntryFee = getTowerEntryFee(room.rules.towerDifficulty || 'normal');
+        if (u && (u.coins || 0) < towerEntryFee) {
           return {
             ok: false,
-            error: `${p.name} không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu phí tham gia Leo Tháp!`,
+            error: `${p.name} không đủ ${towerEntryFee.toLocaleString()} Xu phí tham gia Leo Tháp!`,
           };
         }
       }
@@ -2187,12 +2410,13 @@ async function startServer() {
           if (room.rules.variant === 'tower') {
             const curFloor = Math.max(1, Math.min(TOWER_TOTAL_FLOORS, Math.floor(room.rules.towerFloor || 1)));
             if (curFloor === 1 && !room.towerEntryPaid) {
+              const onlineTowerFee = getTowerEntryFee(room.rules.towerDifficulty || 'normal');
               const { teamRed } = getTeams(room);
               let chargedAny = false;
               for (const rp of teamRed) {
                 const u = (rp.userId ? getUserById(rp.userId) : null) || getAuthenticatedUserBySocketId(rp.socketId);
                 if (u) {
-                  const res = chargeTowerEntryFee(u, TOWER_ENTRY_FEE_COINS);
+                  const res = chargeTowerEntryFee(u, onlineTowerFee);
                   u.towerDaily = consumeTowerAttempt(u.towerDaily);
                   if (res.ok) {
                     emitCloudProfileToUser(u.id);
@@ -2209,7 +2433,7 @@ async function startServer() {
               }
               io.to(room.code).emit('social:notice', {
                 type: 'info',
-                text: `Đã thu phí vào tháp ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu ở Tầng 1. Các tầng tiếp theo (2–10) hoàn toàn miễn phí!`,
+                text: `Đã thu phí vào tháp ${onlineTowerFee.toLocaleString()} Xu ở Tầng 1. Các tầng tiếp theo (2–10) hoàn toàn miễn phí!`,
               });
             }
           }
@@ -2356,6 +2580,82 @@ async function startServer() {
         p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
 
       applyValidatedBattleInput(socket.id, seq, cleanActions, dtd);
+    });
+
+    // 10a. Forced Bounty Duel Challenge (target cannot refuse; auto-starts after current round or immediately)
+    socket.on('bounty:challenge', (payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkRateLimit(socket.id, 'bounty_challenge', 5, 15000)) {
+        ack?.({ ok: false, error: 'Bạn thách đấu quá nhanh, vui lòng chờ vài giây.' });
+        return;
+      }
+      const me = getAuthenticatedUserBySocketId(socket.id);
+      if (!me) {
+        ack?.({ ok: false, error: 'Bạn cần đăng nhập để thách đấu người chơi khác.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const targetUserId = typeof p.targetUserId === 'string' ? p.targetUserId.trim() : '';
+      if (!targetUserId || targetUserId === me.id) {
+        ack?.({ ok: false, error: 'Mục tiêu thách đấu không hợp lệ.' });
+        return;
+      }
+      const targetUser = getUserById(targetUserId);
+      if (!targetUser) {
+        ack?.({ ok: false, error: 'Không tìm thấy người chơi này.' });
+        return;
+      }
+      const targetSocketId = getPrimarySocketIdForUser(targetUserId);
+      if (!targetSocketId) {
+        ack?.({ ok: false, error: `${targetUser.username} hiện không trực tuyến.` });
+        return;
+      }
+      if (pendingForcedDuels.has(targetUserId)) {
+        ack?.({ ok: false, error: `${targetUser.username} đã có một lời thách đấu bắt buộc đang chờ.` });
+        return;
+      }
+
+      const challengerCharId = sanitizeCharId(p.characterId);
+      const skinCheck = sanitizeVerifiedSkin(socket.id, challengerCharId, p.skinId);
+      const duel: PendingForcedDuel = {
+        challengerUserId: me.id,
+        challengerName: me.username,
+        challengerCharId,
+        challengerCharLevel: sanitizeCharLevel(p.characterLevel),
+        challengerSkinId: skinCheck.skinId,
+        challengerVictoryEffectId: sanitizeVictoryEffect(socket.id, p.victoryEffectId),
+        challengerAccessories: sanitizeAccessories(p.accessories),
+        challengerAccessoryLevels: sanitizeAccLevels(p.accessoryLevels),
+        targetUserId: targetUser.id,
+        targetName: targetUser.username,
+        createdAt: Date.now(),
+      };
+
+      const targetRoom = findActiveRoomForUser(targetUser.id);
+      if (targetRoom && (targetRoom.status === 'playing' || targetRoom.status === 'countdown')) {
+        pendingForcedDuels.set(targetUser.id, duel);
+        io.to(targetSocketId).emit('social:notice', {
+          type: 'warn',
+          text: `TRUY NÃ! ${me.username} đã thách đấu bạn (không thể từ chối)! Trận đấu sẽ tự động bắt đầu ngay khi round hiện tại kết thúc. Thắng: +100 RP · Thua: -20 RP.`,
+        });
+        ack?.({
+          ok: true,
+          queued: true,
+          message: `${targetUser.username} đang trong trận! Đã xếp lịch tự động kéo vào đấu ngay sau khi kết thúc round hiện tại.`,
+        });
+        return;
+      }
+
+      const launched = launchForcedDuel(io, duel);
+      if (!launched.ok) {
+        ack?.({ ok: false, error: launched.error || 'Không thể bắt đầu trận thách đấu.' });
+        return;
+      }
+      ack?.({
+        ok: true,
+        queued: false,
+        roomCode: launched.roomCode,
+        message: `Đã kéo ${targetUser.username} thẳng vào trận đấu Truy Nã!`,
+      });
     });
 
     // 10b. Online Matchmaking Queue (Ranked matches same rank; Unranked matches anyone)

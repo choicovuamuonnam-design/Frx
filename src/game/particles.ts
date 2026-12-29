@@ -106,7 +106,11 @@ export interface Projectile {
     | 'eni_claw_slash'
     | 'eni_blood_leech'
     | 'eni_shadow_orb'
-    | 'eni_homing_leech';
+    | 'eni_homing_leech'
+    | 'maho_air_slash'
+    | 'maho_space_slash'
+    | 'sasuke_fireball'
+    | 'sasuke_indra_arrow';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -176,7 +180,9 @@ export interface GroundZone {
     | 'grav_asteroid_warn'
     | 'grav_crater'
     | 'monve_poison_pool'
-    | 'eni_claw_mark';
+    | 'eni_claw_mark'
+    | 'sasuke_amaterasu'
+    | 'sasuke_chibaku';
   x: number;
   y: number;
   radius: number;

@@ -1463,7 +1463,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   • Mỗi quái tướng có <strong className="text-white">1/2 máu &amp; 1/2 chỉ số</strong>, thưởng vé tăng theo tầng: <strong className="text-emerald-300">T1 = 1 vé ... T5 = 5 vé (Boss) ... T10 = 10 vé (Boss)</strong>.
                 </p>
                 <p>
-                  • Phí tham gia <strong className="text-amber-300">{TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu</strong> khi bắt đầu Tầng 1 (lên tầng 2–10 <strong className="text-emerald-300">miễn phí</strong>). Giới hạn <strong className="text-rose-300">{towerAttemptsLimit} lượt/ngày</strong>. Bản đồ bắt buộc <strong className="text-cyan-300">RANDOM</strong>.
+                  • Phí tham gia <strong className="text-amber-300">tùy độ khó (1.000–4.000 Xu)</strong> khi bắt đầu Tầng 1 (lên tầng 2–10 <strong className="text-emerald-300">miễn phí</strong>). Giới hạn <strong className="text-rose-300">{towerAttemptsLimit} lượt/ngày</strong>. Bản đồ bắt buộc <strong className="text-cyan-300">RANDOM</strong>.
                 </p>
               </div>
             </div>

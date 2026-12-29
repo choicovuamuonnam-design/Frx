@@ -30,13 +30,13 @@ import {
 import { PRACTICE_MAP } from './game/maps';
 import {
   TOWER_HEAL_RATIO,
-  TOWER_ENTRY_FEE_COINS,
   TOWER_ROUND_TIME_SEC,
   TOWER_TOTAL_FLOORS,
   TowerBattleResumeSnapshot,
   TowerDifficulty,
   buildTowerAccessoryLevelsMap,
   clearTowerResumeSnapshot,
+  getTowerEntryFee,
   getTowerFloorDifficulty,
   getTowerTotalRewardsForClearedFloor,
   isTowerBossFloor,
@@ -72,9 +72,11 @@ import {
 } from './game/ranks';
 import { computeBestEquippedSkins, sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './game/skins';
 import {
+  collectMissingTitleRewards,
   evaluateAllCharsMaxLevelAchievement,
   evaluateCollectionAchievements,
   evaluateOnlineAchievements,
+  evaluateLifetimeAchievements,
   evaluateTowerAchievements,
 } from './game/achievementEvaluator';
 import { trimClipToNearKo } from './game/comboHighlight';
@@ -205,22 +207,28 @@ function cloudProfileToSaveData(
       : 1;
   }
   const validTitles = new Set(TITLES_CATALOG.map((t) => t.id));
-  const unlockedTitles = Array.from(
-    new Set([
-      'title_rookie',
-      ...(cp.unlockedTitles || []).filter((id) => validTitles.has(id)),
-    ])
-  );
-  const equippedTitle =
-    cp.equippedTitle && unlockedTitles.includes(cp.equippedTitle)
-      ? cp.equippedTitle
-      : 'title_rookie';
   const mergedAchievements = Array.from(
     new Set([
       ...(cp.unlockedAchievements || []),
       ...(cp.stats?.unlockedAchievements || []),
     ])
   );
+  const colBackfill = evaluateCollectionAchievements(ownedSkins, sanitizeOwnedCosmetics(cp.ownedCosmetics), mergedAchievements);
+  const onlBackfill = evaluateOnlineAchievements(cp.stats, mergedAchievements);
+  const allMergedAch = Array.from(new Set([...mergedAchievements, ...colBackfill.newlyUnlocked, ...onlBackfill.newlyUnlocked]));
+  const unlockedTitles = Array.from(
+    new Set([
+      'title_rookie',
+      ...(cp.unlockedTitles || []).filter((id) => validTitles.has(id)),
+      ...colBackfill.titleRewards.filter((id) => validTitles.has(id)),
+      ...onlBackfill.titleRewards.filter((id) => validTitles.has(id)),
+      ...collectMissingTitleRewards(allMergedAch, cp.unlockedTitles).filter((id) => validTitles.has(id)),
+    ])
+  );
+  const equippedTitle =
+    cp.equippedTitle && unlockedTitles.includes(cp.equippedTitle)
+      ? cp.equippedTitle
+      : 'title_rookie';
 
   const accessorySlots = sanitizeAccessorySlots(cp.accessorySlots);
   const ownedCosmetics = sanitizeOwnedCosmetics(cp.ownedCosmetics);
@@ -289,6 +297,13 @@ function cloudProfileToSaveData(
       onlineWins: Math.max(0, Number(cp.stats?.onlineWins ?? 0)),
       onlineWinStreak: Math.max(0, Number(cp.stats?.onlineWinStreak ?? 0)),
       onlineBestWinStreak: Math.max(0, Number(cp.stats?.onlineBestWinStreak ?? 0)),
+      towerBestFloor: Math.max(0, Number(cp.stats?.towerBestFloor ?? 0)),
+      towerTotalFloorsCleared: Math.max(0, Number(cp.stats?.towerTotalFloorsCleared ?? 0)),
+      towerClears: Math.max(0, Number(cp.stats?.towerClears ?? 0)),
+      towerHardClears: Math.max(0, Number(cp.stats?.towerHardClears ?? 0)),
+      towerExpertClears: Math.max(0, Number(cp.stats?.towerExpertClears ?? 0)),
+      towerNoAccClears: Math.max(0, Number(cp.stats?.towerNoAccClears ?? 0)),
+      towerBestTimeSec: Math.max(0, Number(cp.stats?.towerBestTimeSec ?? 0)),
       characterUpgradeProgress: { ...(cp.stats?.characterUpgradeProgress || {}) },
     },
     missions: syncMissionPeriods(cp.missions),
@@ -368,11 +383,18 @@ export default function App() {
   const [towerRun, setTowerRun] = useState<TowerRunState | null>(null);
   const [towerEntryError, setTowerEntryError] = useState<string | null>(null);
   const [towerPayingEntry, setTowerPayingEntry] = useState(false);
-  const [savedTowerResume, setSavedTowerResume] = useState<TowerBattleResumeSnapshot | null>(() =>
-    loadTowerResumeSnapshot()
-  );
+  const [savedTowerResume, setSavedTowerResume] = useState<TowerBattleResumeSnapshot | null>(() => {
+    const initialUser = socialClient.getState().user?.id ?? null;
+    if (!initialUser && getAuthToken()) return null;
+    return loadTowerResumeSnapshot(initialUser);
+  });
   const [activeTowerResumeSnap, setActiveTowerResumeSnap] =
     useState<TowerBattleResumeSnapshot | null>(null);
+  const resolvedTowerOwnerRef = useRef<string | null | undefined>(
+    socialClient.getState().authChecked || !getAuthToken()
+      ? (socialClient.getState().user?.id ?? null)
+      : undefined
+  );
   const [showBountyModal, setShowBountyModal] = useState(false);
   const [showWeeklyChallenge, setShowWeeklyChallenge] = useState(false);
   const [socialSnap, setSocialSnap] = useState(() => socialClient.getState());
@@ -702,11 +724,48 @@ export default function App() {
       setScreen('online_lobby');
     });
 
+    const unsubForcedDuel = onlineClient.onEvent<{
+      opponentName?: string;
+      isTarget?: boolean;
+    }>('duel:forced_start', (payload) => {
+      setShowBountyModal(false);
+      setTowerRun(null);
+      setTowerEntryError(null);
+      setActiveTowerResumeSnap(null);
+      socialClient.pushNotice(
+        'warn',
+        payload?.isTarget
+          ? `Bạn bị ${payload.opponentName || 'người chơi khác'} thách đấu bắt buộc! Thắng +100 RP · Thua -20 RP.`
+          : `Đang bắt đầu trận thách đấu truy nã với ${payload?.opponentName || 'mục tiêu'}!`
+      );
+      setScreen('online_lobby');
+    });
+
     return () => {
       unsubStart();
       unsubLobby();
+      unsubForcedDuel();
     };
   }, []);
+
+  // Re-scope saved Tower pause/resume whenever the signed-in account changes or finishes restoring after F5
+  useEffect(() => {
+    if (!socialSnap.authChecked && getAuthToken()) {
+      setSavedTowerResume(null);
+      return;
+    }
+    const curOwnerId = socialSnap.user?.id ?? null;
+    if (
+      resolvedTowerOwnerRef.current !== undefined &&
+      resolvedTowerOwnerRef.current !== curOwnerId
+    ) {
+      setTowerRun(null);
+      setTowerEntryError(null);
+      setActiveTowerResumeSnap(null);
+    }
+    resolvedTowerOwnerRef.current = curOwnerId;
+    setSavedTowerResume(loadTowerResumeSnapshot(curOwnerId));
+  }, [socialSnap.authChecked, socialSnap.user?.id]);
 
   // Track room chat visibility outside BattleArena (BattleArena controls its own drawer visibility)
   useEffect(() => {
@@ -1062,11 +1121,15 @@ export default function App() {
       const nextOwnedWithRewards = Array.from(
         new Set([...nextOwned, ...evalRes.cosmeticRewards])
       );
-      const nextTitles = Array.from(
-        new Set([...(prev.unlockedTitles || ['title_rookie']), ...evalRes.titleRewards])
-      );
       const nextAch = Array.from(
         new Set([...prev.stats.unlockedAchievements, ...evalRes.newlyUnlocked])
+      );
+      const nextTitles = Array.from(
+        new Set([
+          ...(prev.unlockedTitles || ['title_rookie']),
+          ...evalRes.titleRewards,
+          ...collectMissingTitleRewards(nextAch, prev.unlockedTitles),
+        ])
       );
       return {
         ...prev,
@@ -1234,6 +1297,7 @@ export default function App() {
 
     if (floor === 1 && !towerRun.entryPaid) {
       setTowerEntryError(null);
+      const entryFee = getTowerEntryFee(towerRun.difficulty);
       if (!canClimbTowerToday(curSave.towerDaily)) {
         setTowerEntryError(
           `Bạn đã hết lượt Leo Tháp hôm nay (${TOWER_DAILY_LIMIT}/${TOWER_DAILY_LIMIT})! Hãy quay lại vào ngày mai.`
@@ -1243,11 +1307,11 @@ export default function App() {
       if (socialClient.getState().user) {
         setTowerPayingEntry(true);
         try {
-          const res = await socialClient.payTowerEntry();
+          const res = await socialClient.payTowerEntry(towerRun.difficulty);
           if (!res.ok) {
             setTowerEntryError(
               res.error ||
-                `Bạn không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu phí tham gia Leo Tháp!`
+                `Bạn không đủ ${entryFee.toLocaleString()} Xu phí tham gia Leo Tháp!`
             );
             return;
           }
@@ -1270,16 +1334,16 @@ export default function App() {
           setTowerPayingEntry(false);
         }
       } else {
-        if (curSave.coins < TOWER_ENTRY_FEE_COINS) {
+        if (curSave.coins < entryFee) {
           setTowerEntryError(
-            `Bạn không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu phí tham gia Leo Tháp!`
+            `Bạn không đủ ${entryFee.toLocaleString()} Xu phí tham gia Leo Tháp!`
           );
           return;
         }
         commitSave(
           (prev) => ({
             ...prev,
-            coins: Math.max(0, prev.coins - TOWER_ENTRY_FEE_COINS),
+            coins: Math.max(0, prev.coins - entryFee),
             towerDaily: consumeTowerAttempt(prev.towerDaily),
           }),
           { syncCloud: false }
@@ -1322,7 +1386,8 @@ export default function App() {
       isTowerEasyBoss: isBoss,
     };
 
-    clearTowerResumeSnapshot();
+    const curOwnerId = socialClient.getState().user?.id ?? null;
+    clearTowerResumeSnapshot(curOwnerId);
     setSavedTowerResume(null);
     setActiveTowerResumeSnap(null);
     setTowerRun((prev) => (prev ? { ...prev, active: false, entryPaid: true } : null));
@@ -1333,7 +1398,8 @@ export default function App() {
   };
 
   const handleResumeTower = () => {
-    const snap = savedTowerResume || loadTowerResumeSnapshot();
+    const curOwnerId = socialClient.getState().user?.id ?? null;
+    const snap = savedTowerResume || loadTowerResumeSnapshot(curOwnerId);
     if (!snap) return;
     soundEngine.playSfx('click');
     setTowerEntryError(null);
@@ -1349,6 +1415,8 @@ export default function App() {
       phase: 'pick_map',
       accessoryChoices: [],
       entryPaid: true,
+      totalDamage: snap.run.totalDamage || 0,
+      totalTimeSec: snap.run.totalTimeSec || 0,
     });
     setActiveTowerResumeSnap(snap);
     setOnlineNames(undefined);
@@ -1358,7 +1426,8 @@ export default function App() {
   };
 
   const handleDiscardTowerResume = () => {
-    clearTowerResumeSnapshot();
+    const curOwnerId = socialClient.getState().user?.id ?? null;
+    clearTowerResumeSnapshot(curOwnerId);
     setSavedTowerResume(null);
     setActiveTowerResumeSnap(null);
   };
@@ -1388,17 +1457,21 @@ export default function App() {
 
   const handleTowerCloseAndClaim = () => {
     const run = towerRun;
+    const curOwnerId = socialClient.getState().user?.id ?? null;
     setTowerEntryError(null);
     setTowerRun(null);
-    clearTowerResumeSnapshot();
+    clearTowerResumeSnapshot(curOwnerId);
     setSavedTowerResume(null);
     setActiveTowerResumeSnap(null);
+    setActiveMatchConfig(null);
+    setScreen('menu');
     if (!run || run.highestClearedFloor <= 0 || run.rewardsClaimed) return;
     const total = getTowerTotalRewardsForClearedFloor(run.highestClearedFloor, run.difficulty);
     const noAccessoryRun = run.pickedAccessories.length === 0;
+    const runTimeSec = Math.max(0, Math.round(run.totalTimeSec || 0));
     if (socialSnap.user) {
       void socialClient
-        .claimTowerReward(run.highestClearedFloor, run.difficulty, noAccessoryRun)
+        .claimTowerReward(run.highestClearedFloor, run.difficulty, noAccessoryRun, runTimeSec)
         .then((res) => {
           if (res.ok && res.cloudProfile) {
             applyCloudProfile(res.cloudProfile);
@@ -1414,8 +1487,17 @@ export default function App() {
       commitSave((prev) => {
         const floor = run.highestClearedFloor;
         const clearedAll = floor >= TOWER_TOTAL_FLOORS;
+        const prevBestTime = prev.stats.towerBestTimeSec || 0;
+        const nextBestTime =
+          clearedAll && runTimeSec >= 10
+            ? prevBestTime > 0
+              ? Math.min(prevBestTime, runTimeSec)
+              : runTimeSec
+            : prevBestTime;
+        const nextCoinsEarned = (prev.stats.totalCoinsEarned || 0) + total.coins;
         const nextStats = {
           ...prev.stats,
+          totalCoinsEarned: nextCoinsEarned,
           towerBestFloor: Math.max(prev.stats.towerBestFloor || 0, floor),
           towerTotalFloorsCleared: (prev.stats.towerTotalFloorsCleared || 0) + floor,
           towerClears: (prev.stats.towerClears || 0) + (clearedAll ? 1 : 0),
@@ -1427,21 +1509,27 @@ export default function App() {
             (clearedAll && run.difficulty === 'expert' ? 1 : 0),
           towerNoAccClears:
             (prev.stats.towerNoAccClears || 0) + (clearedAll && noAccessoryRun ? 1 : 0),
+          towerBestTimeSec: nextBestTime,
         };
         const towerEval = evaluateTowerAchievements(nextStats, nextStats.unlockedAchievements);
-        const mergedAch = [...nextStats.unlockedAchievements, ...towerEval.newlyUnlocked];
-        if (towerEval.newlyUnlocked.length > 0) {
-          const labels = towerEval.newlyUnlocked
+        const mergedAfterTower = [...nextStats.unlockedAchievements, ...towerEval.newlyUnlocked];
+        const lifeEval = evaluateLifetimeAchievements(nextStats, mergedAfterTower);
+        const mergedAch = [...mergedAfterTower, ...lifeEval.newlyUnlocked];
+        const allNewAch = [...towerEval.newlyUnlocked, ...lifeEval.newlyUnlocked];
+        const allNewTitles = [...towerEval.titleRewards, ...lifeEval.titleRewards];
+        if (allNewAch.length > 0) {
+          const labels = allNewAch
             .map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title || id)
             .join(', ');
-          socialClient.pushNotice('success', `Mở khóa thành tựu Leo Tháp: ${labels}!`);
+          socialClient.pushNotice('success', `Mở khóa thành tựu: ${labels}!`);
         }
         return {
           ...prev,
-          coins: prev.coins + total.coins + towerEval.coinsReward,
-          skinTickets: (prev.skinTickets || 0) + total.skinTickets + towerEval.ticketsReward,
+          coins: prev.coins + total.coins + towerEval.coinsReward + lifeEval.coinsReward,
+          skinTickets: (prev.skinTickets || 0) + total.skinTickets + towerEval.ticketsReward + lifeEval.ticketsReward,
           forgeShards: Math.max(0, Math.floor(Number(prev.forgeShards || 0)) + total.forgeShards),
           rankPoints: prev.rankPoints + total.rankPoints,
+          unlockedTitles: Array.from(new Set([...(prev.unlockedTitles || []), ...allNewTitles])),
           stats: {
             ...nextStats,
             unlockedAchievements: mergedAch,
@@ -1548,11 +1636,14 @@ export default function App() {
 
     // Intercept Solo Tower Mode floor result cleanly (Online Tower is handled by the server room flow)
     if (activeMatchConfig?.towerFloor && activeMatchConfig.onlineVariant !== 'tower') {
-      clearTowerResumeSnapshot();
+      const curOwnerId = socialClient.getState().user?.id ?? null;
+      clearTowerResumeSnapshot(curOwnerId);
       setSavedTowerResume(null);
       setActiveTowerResumeSnap(null);
       const floor = activeMatchConfig.towerFloor;
       const won = result.winner === 'p1';
+      const floorDamage = Math.max(0, Math.round(result.p1Stats?.damageDealt || 0));
+      const floorTimeSec = Math.max(0, Math.round(result.durationSeconds || 0));
       if (won) {
         const endRatio = Math.max(0.25, Math.min(0.75, 0.7 - Math.min(0.45, (result.durationSeconds || 30) * 0.004)));
         const healedRatio = Math.min(1, endRatio + TOWER_HEAL_RATIO);
@@ -1574,6 +1665,8 @@ export default function App() {
             pickedAccessories: activeMatchConfig.p1Accessories || [],
             phase: 'pick_map',
             accessoryChoices: [],
+            totalDamage: 0,
+            totalTimeSec: 0,
           };
           return {
             ...base,
@@ -1584,12 +1677,20 @@ export default function App() {
             rage: endRage,
             phase: clearedAll ? 'victory' : 'pick_accessory',
             accessoryChoices: clearedAll ? [] : rollTowerAccessoryChoices(base.pickedAccessories),
+            totalDamage: (base.totalDamage || 0) + floorDamage,
+            totalTimeSec: (base.totalTimeSec || 0) + floorTimeSec,
           };
         });
       } else {
         setTowerRun((prev) =>
           prev
-            ? { ...prev, active: true, phase: 'defeat' }
+            ? {
+                ...prev,
+                active: true,
+                phase: 'defeat',
+                totalDamage: (prev.totalDamage || 0) + floorDamage,
+                totalTimeSec: (prev.totalTimeSec || 0) + floorTimeSec,
+              }
             : {
                 active: true,
                 isOnline: activeMatchConfig.onlineVariant === 'tower',
@@ -1601,6 +1702,8 @@ export default function App() {
                 pickedAccessories: activeMatchConfig.p1Accessories || [],
                 phase: 'defeat',
                 accessoryChoices: [],
+                totalDamage: floorDamage,
+                totalTimeSec: floorTimeSec,
               }
         );
       }
@@ -1817,13 +1920,40 @@ export default function App() {
             return { charId: result.p2CharId, streak, bannedUntilByChar };
           })();
 
+          const nextTotalKills = prev.stats.totalKills + (countBotProgress ? result.p1Stats.kills : 0);
+          const nextTotalCoinsEarned =
+            prev.stats.totalCoinsEarned + result.coinsEarned + localOnlineEval.coinsReward;
+          const lifeEval = !isServerValidatedMatch
+            ? evaluateLifetimeAchievements(
+                {
+                  ...prev.stats,
+                  totalKills: nextTotalKills,
+                  totalCoinsEarned: nextTotalCoinsEarned,
+                },
+                mergedAchFinal
+              )
+            : { newlyUnlocked: [], coinsReward: 0, ticketsReward: 0, titleRewards: [], cosmeticRewards: [] };
+          for (const tid of localOnlineEval.titleRewards) nextTitles.add(tid);
+          for (const tid of lifeEval.titleRewards) nextTitles.add(tid);
+          const mergedAchWithLife =
+            lifeEval.newlyUnlocked.length > 0
+              ? [...mergedAchFinal, ...lifeEval.newlyUnlocked]
+              : mergedAchFinal;
+          for (const tid of collectMissingTitleRewards(mergedAchWithLife)) {
+            nextTitles.add(tid);
+          }
+
           return {
           ...prev,
           botAntiFarm: nextBotAntiFarm,
-          coins: prev.coins + result.coinsEarned + localOnlineEval.coinsReward,
+          coins: prev.coins + result.coinsEarned + localOnlineEval.coinsReward + lifeEval.coinsReward,
           skinTickets: Math.min(
             999,
-            (prev.skinTickets || 0) + achievementTickets + matchTickets + localOnlineEval.ticketsReward
+            (prev.skinTickets || 0) +
+              achievementTickets +
+              matchTickets +
+              localOnlineEval.ticketsReward +
+              lifeEval.ticketsReward
           ),
           forgeShards: Math.min(
             99999,
@@ -1839,17 +1969,17 @@ export default function App() {
           charMatchStats: nextCharMatchStats,
           recentMatches: nextRecent,
           stats: {
+            ...prev.stats,
             matchesPlayed: prev.stats.matchesPlayed + 1,
             matchesWon: prev.stats.matchesWon + (countBotProgress && result.winner === 'p1' ? 1 : 0),
-            totalKills: prev.stats.totalKills + (countBotProgress ? result.p1Stats.kills : 0),
+            totalKills: nextTotalKills,
             highestCombo: countBotProgress
               ? Math.max(prev.stats.highestCombo, result.p1Stats.maxCombo)
               : prev.stats.highestCombo,
             totalDamageDealt: prev.stats.totalDamageDealt + result.p1Stats.damageDealt,
             totalCrits: prev.stats.totalCrits + (countBotProgress ? result.p1Stats.critsLanded : 0),
-            totalCoinsEarned:
-              prev.stats.totalCoinsEarned + result.coinsEarned + localOnlineEval.coinsReward,
-            unlockedAchievements: mergedAchFinal,
+            totalCoinsEarned: nextTotalCoinsEarned + lifeEval.coinsReward,
+            unlockedAchievements: mergedAchWithLife,
             expertWinsByChar: nextExpertWins,
             expertWins: nextTotalExpertWins,
             bossExpertWins: nextBossExpertWins,
@@ -2226,11 +2356,14 @@ export default function App() {
                   highestClearedFloor: towerRun.highestClearedFloor,
                   hpRatio: towerRun.hpRatio,
                   pickedAccessories: [...towerRun.pickedAccessories],
+                  totalDamage: towerRun.totalDamage || 0,
+                  totalTimeSec: towerRun.totalTimeSec || 0,
                 }
               : null
           }
           onTowerSaveResume={(snap) => {
-            saveTowerResumeSnapshot(snap);
+            const curOwnerId = socialClient.getState().user?.id ?? null;
+            saveTowerResumeSnapshot(snap, curOwnerId);
             setSavedTowerResume(snap);
           }}
           onFinishSave={handleMatchFinishSave}
@@ -2842,6 +2975,12 @@ export default function App() {
           <BountyModal
             myUserId={socialSnap.user?.id}
             myCoins={saveData.coins}
+            defaultCharId={saveData.unlockedCharacters[0] || 'doraemon'}
+            characterLevels={saveData.characterLevels}
+            equippedSkins={saveData.equippedSkins}
+            equippedVictoryEffect={saveData.equippedVictoryEffect ?? null}
+            equippedAccessories={saveData.equippedP1Accessories || []}
+            accessoryLevels={saveData.accessoryLevels}
             onCoinsChanged={(coins) => commitSave((prev) => ({ ...prev, coins }))}
             onClose={() => setShowBountyModal(false)}
           />

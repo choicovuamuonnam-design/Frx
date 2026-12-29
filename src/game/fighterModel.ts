@@ -418,6 +418,37 @@ export interface FighterEntity {
   nohnShadowArmy: { hp: number; damage: number; color: string; charId: string }[]; // Stored extracted shadows (30% power)
   nohnLastKilledSoul: { hp: number; damage: number; color: string; charId: string } | null;
 
+  // Mahoraga Rework State
+  mahoSkillDmgReduction: Record<string, number>; // Up to 0.30 (30%) reduction per enemy skill id
+  mahoWheelSpinTimer: number; // Dharma wheel spin VFX timer
+  mahoComboTimer: number; // C2 combo sequence timer
+  mahoComboStep: number; // 0 = rush hit, 1 = uppercut launch, 2 = slam down
+  mahoComboTargetIdx: number;
+  mahoComboCastId: number;
+  mahoRageC1Remaining: number; // Rage C1 3 heavy slashes remaining
+  mahoRageC1Tick: number;
+  mahoRageC1TargetIdx: number;
+  mahoRageC1CastId: number;
+
+  // Sasuke State (Izanagi, Fire/Fireball, Chidori, Amaterasu, Rinnegan, Chibaku Tensei, Indra's Arrow)
+  sasukeReviveUsed: boolean;
+  sasukeAmaterasuTimer: number; // 10s burn (-10 HP/s)
+  sasukeAmaterasuTick: number;
+  sasukeAmaterasuOwnerIdx: number;
+  sasukeFireBreathTimer: number;
+  sasukeFireBreathTick: number;
+  sasukeFireBreathCastId: number;
+  sasukeChidoriTimer: number;
+  sasukeChidoriHitDone: boolean;
+  sasukeChidoriAmaterasu: boolean;
+  sasukeChidoriCastId: number;
+  sasukeChibakuTimer: number;
+  sasukeChibakuTargetIdx: number;
+  sasukeChibakuX: number;
+  sasukeChibakuY: number;
+  sasukeChibakuCastId: number;
+  sasukeChibakuExploded: boolean;
+
   // Match Stats
   roundsWon: number;
   damageDealt: number;

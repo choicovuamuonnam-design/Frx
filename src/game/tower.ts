@@ -57,7 +57,19 @@ export interface TowerDifficultyPreset {
   monsterHpMult: number;
   monsterDmgMult: number;
   rewardMult: number;
+  entryFeeCoins: number;
   playerBuff: TowerPlayerBuff;
+}
+
+export const TOWER_ENTRY_FEE_BY_DIFFICULTY: Record<TowerDifficulty, number> = {
+  easy: 1000,
+  normal: 2000,
+  hard: 3000,
+  expert: 4000,
+};
+
+export function getTowerEntryFee(diff: TowerDifficulty = 'normal'): number {
+  return TOWER_ENTRY_FEE_BY_DIFFICULTY[diff] ?? TOWER_ENTRY_FEE_BY_DIFFICULTY.normal;
 }
 
 export const TOWER_DIFFICULTIES: TowerDifficultyPreset[] = [
@@ -68,6 +80,7 @@ export const TOWER_DIFFICULTIES: TowerDifficultyPreset[] = [
     monsterHpMult: 0.75,
     monsterDmgMult: 0.75,
     rewardMult: 0.85,
+    entryFeeCoins: TOWER_ENTRY_FEE_BY_DIFFICULTY.easy,
     playerBuff: {
       hpMult: 1.0,
       dmgMult: 1.1,
@@ -86,6 +99,7 @@ export const TOWER_DIFFICULTIES: TowerDifficultyPreset[] = [
     monsterHpMult: 1.0,
     monsterDmgMult: 1.0,
     rewardMult: 1.0,
+    entryFeeCoins: TOWER_ENTRY_FEE_BY_DIFFICULTY.normal,
     playerBuff: {
       hpMult: 1.1,
       dmgMult: 1.15,
@@ -104,6 +118,7 @@ export const TOWER_DIFFICULTIES: TowerDifficultyPreset[] = [
     monsterHpMult: 1.38,
     monsterDmgMult: 1.3,
     rewardMult: 1.35,
+    entryFeeCoins: TOWER_ENTRY_FEE_BY_DIFFICULTY.hard,
     playerBuff: {
       hpMult: 1.2,
       dmgMult: 1.25,
@@ -118,10 +133,11 @@ export const TOWER_DIFFICULTIES: TowerDifficultyPreset[] = [
   {
     id: 'expert',
     label: 'Chuyên Gia',
-    desc: 'Ác mộng · Thưởng x1.8',
-    monsterHpMult: 1.85,
-    monsterDmgMult: 1.65,
+    desc: 'Quái x2 · Thưởng x1.8',
+    monsterHpMult: 2.0,
+    monsterDmgMult: 2.0,
     rewardMult: 1.8,
+    entryFeeCoins: TOWER_ENTRY_FEE_BY_DIFFICULTY.expert,
     playerBuff: {
       hpMult: 1.3,
       dmgMult: 1.4,
@@ -194,8 +210,8 @@ export function getTowerWaveConfig(
 }
 
 export function getTowerFloorDifficulty(floor: number, chosen?: TowerDifficulty): TowerDifficulty {
-  if (isTowerBossFloor(floor)) return 'normal'; // Boss Hắc Đế Hư Không mode Normal per spec!
   if (chosen) return chosen;
+  if (isTowerBossFloor(floor)) return 'normal';
   if (floor <= 3) return 'easy';
   if (floor <= 6) return 'normal';
   if (floor <= 8) return 'hard';
@@ -335,6 +351,7 @@ export interface TowerResumeFighterState {
 export interface TowerBattleResumeSnapshot {
   version: 1;
   savedAt: number;
+  ownerUserId?: string | null;
   run: {
     isOnline: boolean;
     characterId: string;
@@ -343,6 +360,8 @@ export interface TowerBattleResumeSnapshot {
     highestClearedFloor: number;
     hpRatio: number;
     pickedAccessories: string[];
+    totalDamage?: number;
+    totalTimeSec?: number;
   };
   matchConfig: MatchConfig;
   timeRemaining: number;
@@ -355,19 +374,33 @@ export interface TowerBattleResumeSnapshot {
   fighters: TowerResumeFighterState[];
 }
 
-export function saveTowerResumeSnapshot(snap: TowerBattleResumeSnapshot): void {
+function getTowerResumeStorageKey(ownerUserId?: string | null): string {
+  const safeId = typeof ownerUserId === 'string' && ownerUserId.trim().length > 0 ? ownerUserId.trim() : null;
+  return safeId ? `${TOWER_RESUME_STORAGE_KEY}_${safeId}` : `${TOWER_RESUME_STORAGE_KEY}_guest`;
+}
+
+export function saveTowerResumeSnapshot(snap: TowerBattleResumeSnapshot, ownerUserId?: string | null): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(TOWER_RESUME_STORAGE_KEY, JSON.stringify(snap));
+    const normalizedOwner = typeof ownerUserId === 'string' && ownerUserId.trim().length > 0 ? ownerUserId.trim() : null;
+    const payload: TowerBattleResumeSnapshot = { ...snap, ownerUserId: normalizedOwner };
+    // Always remove legacy un-scoped key so switching accounts never leaks saves
+    window.localStorage.removeItem(TOWER_RESUME_STORAGE_KEY);
+    window.localStorage.setItem(getTowerResumeStorageKey(normalizedOwner), JSON.stringify(payload));
   } catch {
     // Ignore storage quota or private mode failures
   }
 }
 
-export function loadTowerResumeSnapshot(): TowerBattleResumeSnapshot | null {
+export function loadTowerResumeSnapshot(currentUserId?: string | null): TowerBattleResumeSnapshot | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(TOWER_RESUME_STORAGE_KEY);
+    const normalizedCurrent =
+      typeof currentUserId === 'string' && currentUserId.trim().length > 0 ? currentUserId.trim() : null;
+    // Purge legacy un-scoped key unconditionally to prevent cross-account leakage
+    window.localStorage.removeItem(TOWER_RESUME_STORAGE_KEY);
+    const key = getTowerResumeStorageKey(normalizedCurrent);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<TowerBattleResumeSnapshot>;
     if (
@@ -382,9 +415,16 @@ export function loadTowerResumeSnapshot(): TowerBattleResumeSnapshot | null {
     ) {
       return null;
     }
+    const snapOwner =
+      typeof parsed.ownerUserId === 'string' && parsed.ownerUserId.trim().length > 0
+        ? parsed.ownerUserId.trim()
+        : null;
+    if (snapOwner !== normalizedCurrent) {
+      return null;
+    }
     const hasLivingP1 = parsed.fighters.some((f) => f && f.team === 0 && f.hp > 0);
     if (!hasLivingP1 || (parsed.timeRemaining ?? 0) <= 0) {
-      window.localStorage.removeItem(TOWER_RESUME_STORAGE_KEY);
+      window.localStorage.removeItem(key);
       return null;
     }
     return parsed as TowerBattleResumeSnapshot;
@@ -393,12 +433,16 @@ export function loadTowerResumeSnapshot(): TowerBattleResumeSnapshot | null {
   }
 }
 
-export function clearTowerResumeSnapshot(): void {
+export function clearTowerResumeSnapshot(ownerUserId?: string | null): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.removeItem(TOWER_RESUME_STORAGE_KEY);
+    const normalizedOwner =
+      typeof ownerUserId === 'string' && ownerUserId.trim().length > 0 ? ownerUserId.trim() : null;
+    window.localStorage.removeItem(getTowerResumeStorageKey(normalizedOwner));
   } catch {
     // Ignore storage errors
   }
 }
+
 

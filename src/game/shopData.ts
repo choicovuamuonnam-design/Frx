@@ -589,6 +589,47 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     ticketReward: 3,
     category: 'tower',
   },
+  {
+    id: 'ach_tower_speed_300',
+    title: 'Leo Tháp Thần Tốc',
+    description: 'Vượt trọn vẹn 10/10 tầng Tháp trong dưới 5 phút (300 giây).',
+    reward: 400,
+    ticketReward: 2,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_speed_180',
+    title: 'Phong Bạo Ngọn Tháp',
+    description: 'Vượt trọn vẹn 10/10 tầng Tháp trong dưới 3 phút (180 giây).',
+    reward: 750,
+    ticketReward: 4,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_speed_120',
+    title: 'Tia Chớp Ngọn Tháp',
+    description: 'Vượt trọn vẹn 10/10 tầng Tháp trong dưới 2 phút (120 giây). Thưởng Title độc đáo.',
+    reward: 1200,
+    ticketReward: 6,
+    titleRewardId: 'title_tower_flash',
+    category: 'tower',
+  },
+  {
+    id: 'ach_rich_500k',
+    title: 'Kẻ Nhà Giàu',
+    description: 'Tổng tiền kiếm được đạt 500.000 Xu. Thưởng danh hiệu Kẻ Nhà Giàu.',
+    reward: 5000,
+    ticketReward: 5,
+    titleRewardId: 'title_rich',
+  },
+  {
+    id: 'ach_destroyer_1000',
+    title: 'Kẻ Hủy Diệt',
+    description: 'Tích lũy tổng cộng 1.000 Kills. Thưởng danh hiệu Kẻ Hủy Diệt.',
+    reward: 3000,
+    ticketReward: 5,
+    titleRewardId: 'title_destroyer',
+  },
 ];
 
 export const DEFAULT_ACCESSORY_SLOTS = 2;

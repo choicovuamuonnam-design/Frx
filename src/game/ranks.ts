@@ -331,6 +331,24 @@ export const TITLES_CATALOG: TitleDef[] = [
     description: 'Phần thưởng độc quyền dành cho Top 3 điểm Rank khi kết thúc mùa giải.',
     exclusive: true,
   },
+  {
+    id: 'title_tower_flash',
+    name: 'Tia Chớp Ngọn Tháp',
+    color: '#38BDF8',
+    description: 'Chinh phục 10/10 tầng Tháp trong dưới 2 phút.',
+  },
+  {
+    id: 'title_rich',
+    name: 'Kẻ Nhà Giàu',
+    color: '#FACC15',
+    description: 'Tổng tiền kiếm được đạt mốc 500.000 Xu.',
+  },
+  {
+    id: 'title_destroyer',
+    name: 'Kẻ Hủy Diệt',
+    color: '#EF4444',
+    description: 'Tích lũy tổng cộng 1.000 mạng hạ gục (Kills).',
+  },
 ];
 
 export function getRankByPoints(points: number): RankTierDef {

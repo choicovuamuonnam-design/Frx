@@ -919,6 +919,7 @@ export interface PlayerStats {
   towerHardClears?: number;
   towerExpertClears?: number;
   towerNoAccClears?: number;
+  towerBestTimeSec?: number;
   totalPlaytimeSeconds?: number;
   characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
@@ -1261,6 +1262,11 @@ export interface NetFighterState {
   nohnDomainTimer?: number;
   nohnShadowArmyCount?: number;
   nohnMutilateTimer?: number;
+  mahoWheelSpinTimer?: number;
+  sasukeAmaterasuTimer?: number;
+  sasukeChidoriTimer?: number;
+  sasukeChibakuTimer?: number;
+  sasukeReviveUsed?: boolean;
   strangeIllusion?: {
     timer: number;
     centerX: number;

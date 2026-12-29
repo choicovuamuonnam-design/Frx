@@ -46,6 +46,7 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'monve', name: 'Monve', title: 'Mãng Xà Độc Tím' },
   { id: 'eniugnstra', name: 'Eniugnstra', title: 'Huyết Thú Bóng Đêm' },
   { id: 'nohnmacguns', name: 'Nohnmacguns', title: 'Chúa Tể Bóng Đêm' },
+  { id: 'sasuke', name: 'Sasuke', title: 'Ảo Ảnh Lôi Hỏa' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [

@@ -137,6 +137,7 @@ export function evaluateTowerAchievements(
   const hardClears = Math.max(0, Math.floor(Number(stats?.towerHardClears || 0)));
   const expertClears = Math.max(0, Math.floor(Number(stats?.towerExpertClears || 0)));
   const noAccClears = Math.max(0, Math.floor(Number(stats?.towerNoAccClears || 0)));
+  const bestTimeSec = Math.max(0, Math.floor(Number(stats?.towerBestTimeSec || 0)));
 
   const qualified: string[] = [];
   if (bestFloor >= 5) qualified.push('ach_tower_floor_5');
@@ -146,6 +147,65 @@ export function evaluateTowerAchievements(
   if (expertClears >= 1) qualified.push('ach_tower_expert_clear');
   if (noAccClears >= 1) qualified.push('ach_tower_no_acc_clear');
   if (totalFloors >= 50) qualified.push('ach_tower_floors_50');
+  if (clears >= 1 && bestTimeSec > 0 && bestTimeSec <= 300) qualified.push('ach_tower_speed_300');
+  if (clears >= 1 && bestTimeSec > 0 && bestTimeSec <= 180) qualified.push('ach_tower_speed_180');
+  if (clears >= 1 && bestTimeSec > 0 && bestTimeSec <= 120) qualified.push('ach_tower_speed_120');
 
   return collectRewards(qualified, unlockedSet);
 }
+
+export function evaluateLifetimeAchievements(
+  stats: Partial<PlayerStats> | undefined,
+  currentUnlocked: string[] | undefined
+): AchievementEvalResult {
+  const unlockedSet = new Set(Array.isArray(currentUnlocked) ? currentUnlocked : []);
+  const totalCoinsEarned = Math.max(0, Math.floor(Number(stats?.totalCoinsEarned || 0)));
+  const totalKills = Math.max(0, Math.floor(Number(stats?.totalKills || 0)));
+
+  const qualified: string[] = [];
+  if (totalCoinsEarned >= 500_000) qualified.push('ach_rich_500k');
+  if (totalKills >= 1_000) qualified.push('ach_destroyer_1000');
+
+  return collectRewards(qualified, unlockedSet);
+}
+
+/**
+ * Returns titleRewardIds for any achievement already unlocked by the player.
+ * Used to backfill titles when an achievement was unlocked before its title
+ * reward existed or when client/server saves fell out of sync.
+ */
+export function collectMissingTitleRewards(
+  unlockedAchievements: string[] | undefined,
+  existingTitles?: string[] | undefined
+): string[] {
+  const achSet = new Set(Array.isArray(unlockedAchievements) ? unlockedAchievements : []);
+  const titleSet = new Set(Array.isArray(existingTitles) ? existingTitles : []);
+  const missing: string[] = [];
+  for (const def of ACHIEVEMENTS) {
+    if (!achSet.has(def.id)) continue;
+    if (def.titleRewardId && !titleSet.has(def.titleRewardId) && !missing.includes(def.titleRewardId)) {
+      missing.push(def.titleRewardId);
+    }
+  }
+  return missing;
+}
+
+/**
+ * Returns cosmeticRewardIds for any achievement already unlocked by the player.
+ */
+export function collectMissingCosmeticRewards(
+  unlockedAchievements: string[] | undefined,
+  existingCosmetics?: string[] | undefined
+): string[] {
+  const achSet = new Set(Array.isArray(unlockedAchievements) ? unlockedAchievements : []);
+  const cosSet = new Set(Array.isArray(existingCosmetics) ? existingCosmetics : []);
+  const missing: string[] = [];
+  for (const def of ACHIEVEMENTS) {
+    if (!achSet.has(def.id)) continue;
+    if (def.cosmeticRewardId && !cosSet.has(def.cosmeticRewardId) && !missing.includes(def.cosmeticRewardId)) {
+      missing.push(def.cosmeticRewardId);
+    }
+  }
+  return missing;
+}
+

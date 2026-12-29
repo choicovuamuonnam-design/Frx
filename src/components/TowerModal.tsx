@@ -2,13 +2,13 @@ import React from 'react';
 import { Award, Check, Flame, Heart, Shield, Shuffle, Skull, Sparkles, Swords, Trophy, X } from 'lucide-react';
 import {
   TOWER_DIFFICULTIES,
-  TOWER_ENTRY_FEE_COINS,
   TOWER_ROUND_TIME_SEC,
   TOWER_SPAWN_INTERVAL_SEC,
   TOWER_TOTAL_FLOORS,
   TowerAccessoryOffer,
   TowerDifficulty,
   getTowerDifficultyPreset,
+  getTowerEntryFee,
   getTowerFloorReward,
   getTowerPlayableCharacterIds,
   getTowerTotalRewardsForClearedFloor,
@@ -32,6 +32,15 @@ export interface TowerRunState {
   accessoryChoices: TowerAccessoryOffer[];
   rewardsClaimed?: boolean;
   entryPaid?: boolean;
+  totalDamage?: number;
+  totalTimeSec?: number;
+}
+
+function formatTowerDuration(totalSec = 0): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
 interface TowerModalProps {
@@ -67,11 +76,14 @@ export const TowerModal: React.FC<TowerModalProps> = ({
   const totalRewards = getTowerTotalRewardsForClearedFloor(run.highestClearedFloor, run.difficulty);
   const isNextBoss = isTowerBossFloor(run.currentFloor);
   const waveCfg = getTowerWaveConfig(run.currentFloor, run.difficulty);
+  const entryFee = getTowerEntryFee(run.difficulty);
   const canPickDifficulty = run.highestClearedFloor === 0 && run.currentFloor === 1;
   const needsEntryFee = run.currentFloor === 1 && !run.entryPaid;
   const outOfDailyAttempts = needsEntryFee && towerAttemptsLeft <= 0;
   const notEnoughCoins =
-    needsEntryFee && typeof coins === 'number' && coins < TOWER_ENTRY_FEE_COINS;
+    needsEntryFee && typeof coins === 'number' && coins < entryFee;
+  const totalDamage = Math.max(0, Math.round(run.totalDamage || 0));
+  const totalTimeSec = Math.max(0, Math.round(run.totalTimeSec || 0));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
@@ -87,18 +99,20 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                 Leo Tháp 10 Tầng {run.isOnline ? '· Online' : '· Single'}
               </h2>
               <p className="text-xs text-slate-300 truncate">
-                Tướng: <span className="font-semibold text-white">{charDef.name}</span> · Đánh quái theo đợt · Bản đồ RANDOM · T5 & T10 Boss Normal
+                Tướng: <span className="font-semibold text-white">{charDef.name}</span> · Đánh quái theo đợt · Bản đồ RANDOM · T5 &amp; T10 Boss {diffPreset.label}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onCloseAndClaim}
-            className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 shrink-0"
-            title={run.highestClearedFloor > 0 ? 'Nhận thưởng & rời tháp' : 'Rời tháp'}
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {run.phase !== 'defeat' && run.phase !== 'victory' && (
+            <button
+              type="button"
+              onClick={onCloseAndClaim}
+              className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 shrink-0"
+              title={run.highestClearedFloor > 0 ? 'Nhận thưởng & trở về menu' : 'Rời tháp về menu'}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         <div className="p-4 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
@@ -132,34 +146,31 @@ export const TowerModal: React.FC<TowerModalProps> = ({
             })}
           </div>
 
-          {/* Status Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-[#141824] border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <Heart className="w-4 h-4 text-rose-400" />
-                <span>HP / Nộ giữ lại</span>
-              </div>
-              <span className="font-mono text-xs sm:text-sm font-bold text-rose-300">
-                {Math.round(run.hpRatio * 100)}% <span className="text-slate-600">·</span>{' '}
-                <span className="text-amber-300">{Math.round(run.rage ?? 0)}%</span>
-              </span>
+          {/* Full Tower Run Summary Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-2.5 text-center">
+              <div className="text-[10px] uppercase text-slate-400">Tổng Damage</div>
+              <div className="font-mono text-sm font-extrabold text-rose-300 mt-0.5">{totalDamage.toLocaleString()}</div>
             </div>
-            <div className="bg-[#141824] border border-slate-800 rounded-xl p-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <Award className="w-4 h-4 text-amber-400" />
-                <span>Thưởng đã đạt</span>
-              </div>
-              <span className="text-xs font-bold text-amber-200 text-right">
-                {totalRewards.coins} Xu · {totalRewards.skinTickets} Vé
-                {totalRewards.forgeShards > 0 ? ` · ${totalRewards.forgeShards} Mảnh` : ''} · {totalRewards.rankPoints} RP
-              </span>
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-2.5 text-center">
+              <div className="text-[10px] uppercase text-slate-400">Tổng Tiền</div>
+              <div className="font-mono text-sm font-extrabold text-amber-300 mt-0.5">{totalRewards.coins.toLocaleString()} Xu</div>
             </div>
-            <div className="bg-[#141824] border border-slate-800 rounded-xl p-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <Shield className="w-4 h-4 text-cyan-400" />
-                <span>Phụ kiện MAX</span>
-              </div>
-              <span className="text-xs font-bold text-cyan-300">{run.pickedAccessories.length} món (Lv.10)</span>
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-2.5 text-center">
+              <div className="text-[10px] uppercase text-slate-400">RP</div>
+              <div className="font-mono text-sm font-extrabold text-cyan-300 mt-0.5">+{totalRewards.rankPoints.toLocaleString()}</div>
+            </div>
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-2.5 text-center">
+              <div className="text-[10px] uppercase text-slate-400">Mảnh Rèn</div>
+              <div className="font-mono text-sm font-extrabold text-orange-300 mt-0.5">{totalRewards.forgeShards}</div>
+            </div>
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-2.5 text-center">
+              <div className="text-[10px] uppercase text-slate-400">Vé Skin</div>
+              <div className="font-mono text-sm font-extrabold text-emerald-300 mt-0.5">{totalRewards.skinTickets}</div>
+            </div>
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-2.5 text-center">
+              <div className="text-[10px] uppercase text-slate-400">Tổng Thời Gian</div>
+              <div className="font-mono text-sm font-extrabold text-indigo-300 mt-0.5">{formatTowerDuration(totalTimeSec)}</div>
             </div>
           </div>
 
@@ -254,6 +265,7 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                           }`}
                         >
                           <div className="text-sm font-extrabold uppercase">{d.label}</div>
+                          <div className="text-[10px] text-amber-300 font-bold mt-0.5">Phí: {d.entryFeeCoins.toLocaleString()} Xu</div>
                           <div className="text-[10px] text-slate-300 mt-0.5">{d.desc}</div>
                           <div className="text-[9.5px] font-semibold text-emerald-300 mt-1 leading-tight">
                             Buff bạn: {d.playerBuff.label}
@@ -272,21 +284,21 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                     Tầng {run.currentFloor}/{TOWER_TOTAL_FLOORS} — Bản đồ RANDOM bắt buộc
                     {isNextBoss && (
                       <span className="px-2 py-0.5 rounded bg-rose-600/30 border border-rose-400/60 text-rose-200 text-xs flex items-center gap-1">
-                        <Flame className="w-3.5 h-3.5" /> Boss Normal
+                        <Flame className="w-3.5 h-3.5" /> Boss {diffPreset.label}
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-slate-300">
                     {isNextBoss
-                      ? `Khiêu chiến Boss Hắc Đế Hư Không (chế độ Easy) · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`
-                      : `${waveCfg.totalMonsters} tướng (${getTowerPlayableCharacterIds().length} nhân vật, 1/2 HP & chỉ số) · Hạ hết đợt hiện tại hoặc sau ${TOWER_SPAWN_INTERVAL_SEC}s quái mới ra tiếp · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`}
+                      ? `Khiêu chiến Boss Hắc Đế Hư Không (độ khó ${diffPreset.label}) · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`
+                      : `${waveCfg.totalMonsters} tướng (${getTowerPlayableCharacterIds().length} nhân vật, ${run.difficulty === 'expert' ? 'x2 HP & DMG' : 'theo độ khó'}) · Hạ hết đợt hiện tại hoặc sau ${TOWER_SPAWN_INTERVAL_SEC}s quái mới ra tiếp · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`}
                   </p>
                   <p className="text-[11px] font-semibold text-emerald-300">
-                    Buff độ khó của bạn: {diffPreset.playerBuff.label}
+                    Buff độ khó của bạn: {diffPreset.playerBuff.label} · HP giữ lại: {Math.round(run.hpRatio * 100)}% · Nộ: {Math.round(run.rage ?? 0)}%
                   </p>
                   <p className={`text-[11px] font-semibold ${needsEntryFee ? (outOfDailyAttempts ? 'text-rose-300' : 'text-amber-300') : 'text-cyan-300'}`}>
                     {needsEntryFee
-                      ? `Phí tham gia: ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu (lên tầng 2–10 miễn phí) · Lượt hôm nay: ${towerAttemptsLeft}/${towerAttemptsLimit}${
+                      ? `Phí tham gia (${diffPreset.label}): ${entryFee.toLocaleString()} Xu (lên tầng 2–10 miễn phí) · Lượt hôm nay: ${towerAttemptsLeft}/${towerAttemptsLimit}${
                           typeof coins === 'number' ? ` · Bạn có: ${coins.toLocaleString()} Xu` : ''
                         }`
                       : `Phí vào tầng: Miễn phí (đã đóng phí vào tháp) · Lượt hôm nay: ${towerAttemptsLeft}/${towerAttemptsLimit}`}
@@ -309,7 +321,7 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                   {entryError ||
                     (outOfDailyAttempts
                       ? `Bạn đã hết lượt Leo Tháp hôm nay (${towerAttemptsLimit}/${towerAttemptsLimit})! Hãy quay lại vào ngày mai.`
-                      : `Bạn không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu để tham gia Leo Tháp! (Hiện có: ${(coins ?? 0).toLocaleString()} Xu)`)}
+                      : `Bạn không đủ ${entryFee.toLocaleString()} Xu để tham gia Leo Tháp (${diffPreset.label})! (Hiện có: ${(coins ?? 0).toLocaleString()} Xu)`)}
                 </div>
               )}
 
@@ -333,7 +345,7 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                     : outOfDailyAttempts
                       ? 'Hết Lượt Hôm Nay'
                       : needsEntryFee
-                        ? `Trả ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu & Đánh Tầng 1`
+                        ? `Trả ${entryFee.toLocaleString()} Xu & Đánh Tầng 1`
                         : `Đánh Tầng ${run.currentFloor} (Map Random)`}
                 </button>
               </div>
@@ -353,22 +365,16 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                   : `DỪNG BƯỚC TẠI TẦNG ${run.currentFloor}`}
               </div>
               <p className="text-sm text-slate-300">
-                Đã vượt <strong className="text-white">{run.highestClearedFloor}/{TOWER_TOTAL_FLOORS}</strong> tầng ({diffPreset.label}) · Tổng phần thưởng:{' '}
-                <strong className="text-amber-300">{totalRewards.coins} Xu</strong> ·{' '}
-                <strong className="text-emerald-300">{totalRewards.skinTickets} Vé Skin</strong>
-                {totalRewards.forgeShards > 0 && (
-                  <>
-                    {' '}· <strong className="text-orange-300">{totalRewards.forgeShards} Mảnh Rèn</strong>
-                  </>
-                )}{' '}
-                · <strong className="text-cyan-300">{totalRewards.rankPoints} RP</strong>
+                Đã vượt <strong className="text-white">{run.highestClearedFloor}/{TOWER_TOTAL_FLOORS}</strong> tầng ({diffPreset.label}) · Tổng damage:{' '}
+                <strong className="text-rose-300">{totalDamage.toLocaleString()}</strong> · Thời gian:{' '}
+                <strong className="text-indigo-300">{formatTowerDuration(totalTimeSec)}</strong>
               </p>
               <button
                 type="button"
                 onClick={onCloseAndClaim}
                 className="px-7 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-display text-lg font-extrabold uppercase tracking-wide"
               >
-                Nhận Thưởng & Đóng
+                Nhận Thưởng &amp; Trở Về Menu
               </button>
             </div>
           )}

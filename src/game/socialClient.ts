@@ -263,7 +263,7 @@ export interface SocialAck {
   whatsNew?: WhatsNewPayload;
   adminWhatsNewDraft?: WhatsNewPayload;
   entries?: LeaderboardEntry[];
-  bounties?: Array<{ userId: string; username: string; bountyCoins: number; onlineWinStreak: number; rankPoints: number }>;
+  bounties?: Array<{ userId: string; username: string; bountyCoins: number; onlineWinStreak: number; rankPoints: number; isOnline?: boolean }>;
   coins?: number;
   targetBounty?: number;
   reward?: { coins: number; skinTickets: number; rankPoints: number };
@@ -1749,7 +1749,7 @@ class SocialClientService {
   }
 
   public async getBounties(): Promise<
-    Array<{ userId: string; username: string; bountyCoins: number; onlineWinStreak: number; rankPoints: number }>
+    Array<{ userId: string; username: string; bountyCoins: number; onlineWinStreak: number; rankPoints: number; isOnline?: boolean }>
   > {
     const res = await this.emitWithAck<SocialAck>('bounty:list', {});
     return res.ok && Array.isArray(res.bounties) ? res.bounties : [];
@@ -1769,7 +1769,8 @@ class SocialClientService {
   public async claimTowerReward(
     highestClearedFloor: number,
     difficulty: 'easy' | 'normal' | 'hard' | 'expert' = 'normal',
-    noAccessoryRun = false
+    noAccessoryRun = false,
+    totalTimeSec = 0
   ): Promise<
     SocialAck & {
       reward?: { coins: number; skinTickets: number; forgeShards?: number; rankPoints: number };
@@ -1781,13 +1782,27 @@ class SocialClientService {
         reward?: { coins: number; skinTickets: number; forgeShards?: number; rankPoints: number };
         newlyUnlockedAchievements?: string[];
       }
-    >('tower:claim_reward', { highestClearedFloor, difficulty, noAccessoryRun });
+    >('tower:claim_reward', { highestClearedFloor, difficulty, noAccessoryRun, totalTimeSec });
     return res;
   }
 
-  public async payTowerEntry(): Promise<SocialAck & { coins?: number }> {
-    const res = await this.emitWithAck<SocialAck & { coins?: number }>('tower:pay_entry', {});
+  public async payTowerEntry(
+    difficulty: 'easy' | 'normal' | 'hard' | 'expert' = 'normal'
+  ): Promise<SocialAck & { coins?: number }> {
+    const res = await this.emitWithAck<SocialAck & { coins?: number }>('tower:pay_entry', {
+      difficulty,
+    });
     return res;
+  }
+
+  public async changePassword(
+    currentPassword: string,
+    newPassword: string
+  ): Promise<SocialAck> {
+    return this.emitWithAck<SocialAck>('auth:change_password', {
+      currentPassword,
+      newPassword,
+    });
   }
 
   public async breakthroughAccessory(

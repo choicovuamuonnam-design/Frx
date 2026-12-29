@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Coins, Crosshair, Flame, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
+import { Coins, Crosshair, Flame, RefreshCw, Search, ShieldAlert, Swords, X } from 'lucide-react';
 import { socialClient } from '../game/socialClient';
+import { onlineClient } from '../game/onlineClient';
 
 export interface BountyEntry {
   userId: string;
@@ -8,11 +9,18 @@ export interface BountyEntry {
   bountyCoins: number;
   onlineWinStreak: number;
   rankPoints: number;
+  isOnline?: boolean;
 }
 
 interface BountyModalProps {
   myUserId?: string;
   myCoins: number;
+  defaultCharId?: string;
+  characterLevels?: Record<string, number>;
+  equippedSkins?: Record<string, string>;
+  equippedVictoryEffect?: string | null;
+  equippedAccessories?: string[];
+  accessoryLevels?: Record<string, number>;
   onCoinsChanged?: (newCoins: number) => void;
   onClose: () => void;
 }
@@ -20,6 +28,12 @@ interface BountyModalProps {
 export const BountyModal: React.FC<BountyModalProps> = ({
   myUserId,
   myCoins,
+  defaultCharId = 'doraemon',
+  characterLevels,
+  equippedSkins,
+  equippedVictoryEffect = null,
+  equippedAccessories = [],
+  accessoryLevels,
   onCoinsChanged,
   onClose,
 }) => {
@@ -78,6 +92,40 @@ export const BountyModal: React.FC<BountyModalProps> = ({
     void load();
   };
 
+  const handleChallenge = async (entry: BountyEntry) => {
+    if (!myUserId) {
+      setMsg({ type: 'err', text: 'Bạn cần đăng nhập để thách đấu người chơi khác.' });
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    const res = await onlineClient.challengeBountyTarget({
+      targetUserId: entry.userId,
+      characterId: defaultCharId,
+      characterLevel: characterLevels?.[defaultCharId] || 1,
+      skinId: equippedSkins?.[defaultCharId] || null,
+      victoryEffectId: equippedVictoryEffect,
+      accessories: equippedAccessories,
+      accessoryLevels: accessoryLevels || {},
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setMsg({ type: 'err', text: res.error || 'Không thể gửi lời thách đấu.' });
+      return;
+    }
+    setMsg({
+      type: 'ok',
+      text:
+        res.message ||
+        (res.queued
+          ? `Đã gửi thách đấu bắt buộc tới ${entry.username}! Trận sẽ tự mở ngay khi họ xong round hiện tại.`
+          : `Đang mở trận thách đấu bắt buộc với ${entry.username}!`),
+    });
+    if (!res.queued) {
+      onClose();
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5">
       <div className="w-full max-w-2xl bg-[#0F131F] border border-rose-500/45 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
@@ -91,7 +139,7 @@ export const BountyModal: React.FC<BountyModalProps> = ({
                 Bảng Truy Nã Online
               </h2>
               <p className="text-[11px] text-slate-300 truncate">
-                Chuỗi thắng ≥3 tự động bị truy nã · Hạ mục tiêu ở chế độ Online để hốt toàn bộ tiền thưởng!
+                Thách đấu bắt buộc: mục tiêu không thể từ chối (thắng +100 RP · thua -20 RP) · Tự vào trận sau round đang chơi!
               </p>
             </div>
           </div>
@@ -181,8 +229,17 @@ export const BountyModal: React.FC<BountyModalProps> = ({
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-sm text-white truncate">{entry.username}</span>
+                      <span
+                        className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border ${
+                          entry.isOnline
+                            ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                            : 'bg-slate-800 border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        {entry.isOnline ? 'Online' : 'Offline'}
+                      </span>
                       {entry.onlineWinStreak >= 3 && (
                         <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/50 text-orange-300">
                           <Flame className="w-3 h-3" /> Chuỗi {entry.onlineWinStreak}
@@ -198,8 +255,8 @@ export const BountyModal: React.FC<BountyModalProps> = ({
                       RP: {entry.rankPoints.toLocaleString()} · Chuỗi thắng Online: {entry.onlineWinStreak}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <div className="text-right">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-right hidden sm:block">
                       <div className="text-xs font-extrabold text-amber-300 flex items-center gap-1 justify-end">
                         <Coins className="w-3.5 h-3.5" />
                         {entry.bountyCoins.toLocaleString()} Xu
@@ -207,17 +264,34 @@ export const BountyModal: React.FC<BountyModalProps> = ({
                       <div className="text-[9px] text-slate-500 uppercase">Tiền thưởng</div>
                     </div>
                     {!isSelf && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handlePlace(entry.userId);
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-bold uppercase"
-                      >
-                        Treo
-                      </button>
+                      <>
+                        {entry.isOnline && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleChallenge(entry);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-extrabold uppercase"
+                            title="Thách đấu bắt buộc (thắng +100 RP, thua -20 RP)"
+                          >
+                            <Swords className="w-3.5 h-3.5" />
+                            Thách đấu
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handlePlace(entry.userId);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-bold uppercase"
+                        >
+                          Treo
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
